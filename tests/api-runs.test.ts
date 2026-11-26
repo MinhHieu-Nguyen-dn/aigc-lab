@@ -49,6 +49,12 @@ describe("runs", () => {
     expect(run.results[0].payload!.parameters.negative_prompt).toBe("blurry");
     expect(run.inputs.compiledText).toBe("a red fox");
     expect(h.mock.requests).toHaveLength(4);
+    // The full request is recorded per result with the API key hidden.
+    for (const r of run.results) {
+      expect(r.request).toMatchObject({ method: "POST", url: expect.stringContaining("http"), body: r.payload });
+      expect(r.request!.headers["content-type"]).toBe("application/json");
+      expect(JSON.stringify(r.request)).not.toContain(MOCK_GOOD_KEY);
+    }
   });
 
   test("estimated cost uses the 2K price only for 2K sizes and models that have one", async () => {

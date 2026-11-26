@@ -1,12 +1,13 @@
 /**
  * Per-model result card: images (lightbox + download), status, latency, HTTP status,
  * request id, actual size, file size, image count, seed, rewritten prompt, est. cost,
- * raw usage JSON, error text, omitted params and the compiled payload.
+ * raw usage JSON, error text, omitted params and the collapsible API request.
  */
 import { h, statusBadge } from './dom-helpers.js';
 import { formatMs, formatBytes, formatCost, formatElapsed, toEpochMs } from './format-helpers.js';
 import { openImageGallery } from './image-gallery-lightbox.js';
 import { jsonDetails } from './compile-request-view.js';
+import { renderRequestDetails, requestOf } from './request-details.js';
 import { renderRatingButtons } from './image-rating-buttons.js';
 import { recordRating } from './run-controller.js';
 
@@ -19,7 +20,7 @@ function renderImages(result, run) {
     const dims = img.width && img.height ? `${img.width}×${img.height}` : '';
     return {
       url: img.url, image: img, runId: run.id, modelKey: result.modelKey, index: i,
-      title: `${result.label || result.modelKey} · image ${i + 1}`,
+      title: `${result.label || result.modelKey} · image ${i + 1}`, requestInfo: requestOf(result),
       caption: [dims, img.bytes ? formatBytes(img.bytes) : ''].filter(Boolean).join(' · '),
     };
   });
@@ -79,7 +80,7 @@ export function renderResultDetails(result) {
         h('p', { class: 'text-block' }, result.rewrittenPrompt))
       : null,
     jsonDetails('Raw usage JSON', result.usage),
-    jsonDetails('Compiled request payload', result.payload),
+    renderRequestDetails(result),
   ];
 }
 

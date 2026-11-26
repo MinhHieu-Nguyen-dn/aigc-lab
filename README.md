@@ -14,6 +14,7 @@ Everything runs on your machine: a Bun server bound to `127.0.0.1`, a SQLite fil
 - **Credentials** (endpoint + API key) globally or overridden per project, with a no-cost connection test on save.
 - **Side-by-side comparison**: one task runs the same inputs on one or more models in parallel. A failure on one model never affects the others.
 - **Per-model stats**: latency, request id, actual size, file size, image count, seed, rewritten prompt, raw usage and estimated cost.
+- **API request per result**: a collapsible "API request" block (method, URL, headers with the key hidden, JSON body) under each result, also in the image viewer (press `r`) and in History.
 - **Ordered reference images** with `@` mentions in the prompt, an editable template (`image 1`, `image 2`, …) and a "View request" panel that shows the exact payload.
 - **Editable model catalog**: API model id, price per image, reference-image limit, negative-prompt support.
 - **History**: every image across projects, filterable by project, task, model, prompt-extend and rating; like/dislike (also with `l` / `k` in the viewer); arrow-key navigation; one-click ZIP of the filtered images.

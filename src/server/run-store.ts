@@ -7,6 +7,7 @@ import { nowIso } from "./db.ts";
 import { HttpError } from "./http-utils.ts";
 import { ratingsForRun } from "./image-rating-store.ts";
 import type { RefJson } from "./ref-store.ts";
+import type { RecordedRequest } from "./model-client.ts";
 import type { UpstreamBody } from "./upstream-payload-builder.ts";
 
 export type ResultStatus = "pending" | "running" | "ok" | "error" | "skipped";
@@ -16,6 +17,8 @@ export interface ResultImage {
   width: number;
   height: number;
   bytes: number;
+  /** Where the provider hosted the image: scheme, host and path without the signed query string. */
+  origin?: string;
   /** Merged in from the ratings table when a run is read; never stored in the result JSON. */
   rating?: "like" | "dislike";
 }
@@ -39,6 +42,8 @@ export interface ModelResult {
   estCost?: number;
   omittedParams: string[];
   payload: UpstreamBody | null;
+  /** Full API request as sent (API key hidden, reference images abbreviated). Absent for results stored before it was recorded and for skipped models. */
+  request?: RecordedRequest;
 }
 
 export interface RunInputs {

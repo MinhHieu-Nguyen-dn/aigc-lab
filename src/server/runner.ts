@@ -12,7 +12,7 @@ import { newId } from "./db.ts";
 import { HttpError, isRecord } from "./http-utils.ts";
 import { isHighRes } from "./generation-params-validation.ts";
 import { extForFormat, readImageInfo } from "./image-meta.ts";
-import { callGeneration, downloadImage } from "./model-client.ts";
+import { callGeneration, describeGenerationRequest, downloadImage } from "./model-client.ts";
 import { loadAuth, resolveEffective, type EffectiveAuth } from "./model-studio-auth-store.ts";
 import { fileUrl, runDir } from "./paths.ts";
 import { refDataUri } from "./ref-store.ts";
@@ -98,7 +98,17 @@ async function saveImage(job: RunJob, model: CatalogModel, url: string, i: numbe
   const abs = join(job.dir, `${model.key}-${i}.${extForFormat(info.format)}`);
   mkdirSync(job.dir, { recursive: true });
   writeFileSync(abs, bytes);
-  return { url: fileUrl(job.ctx.imagesDir, abs), width: info.width, height: info.height, bytes: bytes.byteLength };
+  return { url: fileUrl(job.ctx.imagesDir, abs), width: info.width, height: info.height, bytes: bytes.byteLength, origin: originOf(url) };
+}
+
+/** Provider image location without the query string, which carries the signed access credentials. */
+export function originOf(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname}`;
+  } catch {
+    return undefined;
+  }
 }
 
 /** 2K output uses the model's 2K price when it has one. */
@@ -108,7 +118,9 @@ function priceFor(model: CatalogModel, size: string): number {
 
 async function executeModel(job: RunJob, model: CatalogModel, initial: ModelResult): Promise<void> {
   const { ctx, runId } = job;
-  let result: ModelResult = { ...initial, status: "running" };
+  // The recorded body uses the abbreviated image stand-ins, never the base64 image data.
+  const request = initial.payload ? describeGenerationRequest(job.auth.endpoint, initial.payload) : undefined;
+  let result: ModelResult = { ...initial, status: "running", ...(request ? { request } : {}) };
   saveResult(ctx, runId, result);
   try {
     const { body } = buildBody(model, job.inputs, job.images);

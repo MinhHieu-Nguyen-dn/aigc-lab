@@ -2,12 +2,14 @@
  * Full-size image viewer. Arrow buttons (or ←/→) move between images. For the images of a model
  * result the like/dislike buttons (or the L / K keys) rate the image on screen; items without a
  * runId (reference images) are view-and-download only.
+ * When an item carries its API request (`requestInfo`) a collapsible block shows it; R toggles it.
  * Keys are bound to the document while the viewer is open, so they keep working after a
  * click moved focus onto a button that then became disabled.
  */
 import { h } from './dom-helpers.js';
 import { openModal } from './modal-dialogs.js';
 import { renderRatingButtons } from './image-rating-buttons.js';
+import { requestPanel } from './request-details.js';
 import { formatBytes } from './format-helpers.js';
 
 /**
@@ -29,12 +31,14 @@ export function openImageGallery({ items, index = 0, onRated }) {
   const download = h('a', { class: 'btn' }, 'Download');
   let ratings = null;
 
+  const requestEl = requestPanel();
   const hintEl = h('p', { class: 'muted small lightbox-hint' });
   const content = h('figure', { class: 'lightbox' },
     h('div', { class: 'lightbox-stage' }, many ? prev : null, img, many ? next : null),
     h('figcaption', { class: 'lightbox-bar' },
       h('div', { class: 'row' }, many ? counter : null, caption),
       h('div', { class: 'row' }, ratingHost, download)),
+    requestEl.element,
     hintEl);
 
   const modal = openModal({ title: '', content, wide: true, onClose: () => document.removeEventListener('keydown', onKey, true) });
@@ -59,7 +63,8 @@ export function openImageGallery({ items, index = 0, onRated }) {
       })
       : null;
     if (ratings) ratingHost.replaceChildren(ratings); else ratingHost.replaceChildren();
-    hintEl.textContent = [many && '← → switch', rateable && 'L like · K dislike'].filter(Boolean).join(' · ');
+    requestEl.show(item.requestInfo);
+    hintEl.textContent = [many && '← → switch', rateable && 'L like · K dislike', item.requestInfo && 'R request'].filter(Boolean).join(' · ');
   }
 
   function go(step) {
@@ -75,6 +80,9 @@ export function openImageGallery({ items, index = 0, onRated }) {
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       e.preventDefault();
       if (many) go(key === 'ArrowLeft' ? -1 : 1);
+    } else if (key === 'r' && !e.repeat && requestEl.available()) {
+      e.preventDefault();
+      requestEl.toggle();
     } else if ((key === 'l' || key === 'k') && !e.repeat) {
       e.preventDefault();
       void ratings?.rate(key === 'l' ? 'like' : 'dislike');

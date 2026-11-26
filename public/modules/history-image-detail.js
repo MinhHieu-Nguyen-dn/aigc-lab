@@ -10,6 +10,7 @@ import { openModal } from './modal-dialogs.js';
 import { openImageGallery } from './image-gallery-lightbox.js';
 import { formatBytes, formatDateTime } from './format-helpers.js';
 import { renderRatingButtons } from './image-rating-buttons.js';
+import { requestOf } from './request-details.js';
 import { renderResultDetails } from './result-card.js';
 import { recordRating } from './run-controller.js';
 
@@ -28,7 +29,7 @@ function sourceRows(item, result, image) {
 function galleryItems(item, result) {
   return result.images.map((image, i) => ({
     url: image.url, image, runId: item.runId, modelKey: item.modelKey, index: i,
-    title: `${item.modelLabel} · image ${i + 1}`,
+    title: `${item.modelLabel} · image ${i + 1}`, requestInfo: requestOf(result),
     caption: [image.width && image.height ? `${image.width}×${image.height}` : '', image.bytes ? formatBytes(image.bytes) : ''].filter(Boolean).join(' · '),
   }));
 }

@@ -45,13 +45,29 @@ async function readJsonSafe(res: Response): Promise<Record<string, unknown> | un
   }
 }
 
+function generationHeaders(authorization: string): Record<string, string> {
+  return { authorization, "content-type": "application/json" };
+}
+
+/** The request as shown to the user: same method, URL, headers and body, with the API key hidden. */
+export interface RecordedRequest {
+  method: "POST";
+  url: string;
+  headers: Record<string, string>;
+  body: UpstreamBody;
+}
+
+export function describeGenerationRequest(endpoint: string, body: UpstreamBody): RecordedRequest {
+  return { method: "POST", url: endpoint, headers: generationHeaders("Bearer <API key hidden>"), body };
+}
+
 /** Latency = wall time of the HTTP call including reading the response body. */
 export async function callGeneration(endpoint: string, apiKey: string, body: UpstreamBody): Promise<GenerationOutcome> {
   const start = performance.now();
   try {
     const res = await fetch(endpoint, {
       method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      headers: generationHeaders(`Bearer ${apiKey}`),
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(GENERATION_TIMEOUT_MS),
     });
