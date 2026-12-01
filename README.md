@@ -4,7 +4,7 @@
 
 A local studio for comparing image-generation models side by side. Write one prompt, pick several models, and see each model's images next to its latency, size, usage and estimated cost. Today it talks to the Qwen Image models on [Alibaba Cloud Model Studio](https://www.alibabacloud.com/help/en/model-studio/); more providers (OpenAI GPT Image and others) are on the [roadmap](#roadmap).
 
-Everything runs on your machine: a Bun server bound to `127.0.0.1`, a SQLite file, and a vanilla-JS UI with no build step and no CDN. Your data lives in `./images/` and nothing is sent anywhere except to the model endpoint you configure.
+Everything runs on your machine: a Bun server bound to `127.0.0.1`, a SQLite file, and a vanilla-JS UI with no build step and no CDN. Your data lives in `./images/` and nothing is sent anywhere except to the model and Aidge endpoints you configure.
 
 ![One run compared across three Qwen Image models, each with its own latency, size and cost](docs/screenshots/model-comparison.jpg)
 
@@ -18,6 +18,10 @@ Everything runs on your machine: a Bun server bound to `127.0.0.1`, a SQLite fil
 - **Ordered reference images** with `@` mentions in the prompt, an editable template (`image 1`, `image 2`, …) and a "View request" panel that shows the exact payload.
 - **Editable model catalog**: API model id, price per image, reference-image limit, negative-prompt support.
 - **History**: every image across projects, filterable by project, task, model, prompt-extend and rating; like/dislike (also with `l` / `k` in the viewer); arrow-key navigation; one-click ZIP of the filtered images.
+- **Translation tools** (sidebar **Tools** group, backed by Alibaba Cloud Aidge):
+  - **Image Translation** (Aidge ImageTranslationPro): synchronous, with a before/after comparison of the original and translated image.
+  - **Video Translation** (Aidge VideoTranslation): asynchronous; the server polls for the result and resumes polling after a restart.
+  - Results are downloaded to `images/translations/<jobId>/` (served under `/files/translations/…`), so they outlive Aidge's expiring links. Inputs must be **public URLs**: Aidge downloads them itself and cannot reach `localhost`.
 
 Default catalog: Qwen Image 3.0, 3.0 Pro, 2.1 Pro and 2.1 Turbo. Edit it in the UI to add or rename models.
 
@@ -44,6 +48,8 @@ bun run mock        # http://127.0.0.1:4199, API key: good-key
 
 Then set the endpoint to `http://127.0.0.1:4199`.
 
+For Image and Video Translation, add an Aidge API key in **Global settings** under **Aidge credentials (Image & Video Translation)**. **Save & test** runs a no-cost probe request before you translate anything.
+
 ## Configuration
 
 | Variable     | Default    | Meaning                          |
@@ -51,21 +57,26 @@ Then set the endpoint to `http://127.0.0.1:4199`.
 | `PORT`       | `4173`     | Port on `127.0.0.1`              |
 | `IMAGES_DIR` | `./images` | Where all data is stored         |
 | `PUBLIC_DIR` | `./public` | Frontend files served to the UI  |
+| `AIDGE_API_KEY` | none | Aidge key used when none is saved in Global settings |
+| `AIDGE_ENDPOINT` | `https://aidge.ap-southeast-1.aliyuncs.com` | Aidge endpoint used when none is saved in Global settings |
 
-Data layout: `images/studio.db` (SQLite), `images/credentials.json` (mode `0600`), `images/projects/<project>/tasks/<task>/…` (reference and generated images).
+Data layout: `images/studio.db` (SQLite), `images/credentials.json` and `images/aidge-credentials.json` (both mode `0600`), `images/projects/<project>/tasks/<task>/…` (reference and generated images), `images/translations/<jobId>/…` (translated images and videos).
 
 ## Development
 
 ```bash
 bun test            # API tests run against an in-process mock of Model Studio
 bun run typecheck
+bun run mock:aidge  # mock Aidge on http://127.0.0.1:4198, API key: good-aidge-key
 ```
+
+To try the translation tools against the mock, start the app with `AIDGE_ENDPOINT=http://127.0.0.1:4198` (or set that endpoint in Global settings). The mock's failure triggers are listed in the header of [scripts/mock-aidge.ts](scripts/mock-aidge.ts).
 
 Backend code is in `src/server/`, the frontend in `public/`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security notes
 
-This is a single-user local tool, not a hosted service. It only listens on loopback, rejects foreign `Host` and `Origin` headers, and masks API keys in every response. Keys are stored in plain text in `images/credentials.json` (readable only by you), so do not commit or share the `images/` folder, and do not expose the port to a network. To report a vulnerability see [SECURITY.md](SECURITY.md).
+This is a single-user local tool, not a hosted service. It only listens on loopback, rejects foreign `Host` and `Origin` headers, and masks API keys in every response. Keys are stored in plain text in `images/credentials.json` and `images/aidge-credentials.json` (readable only by you), so do not commit or share the `images/` folder, and do not expose the port to a network. To report a vulnerability see [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 

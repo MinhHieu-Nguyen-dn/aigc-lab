@@ -7,6 +7,7 @@
   <title>Image Model Lab</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/translation-styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -18,6 +19,11 @@
         <button id="new-project" type="button" class="icon-btn" title="New project" aria-label="New project">+</button>
       </div>
       <ul id="project-list" class="project-list"></ul>
+      <nav class="sidebar-tools" aria-labelledby="sidebar-tools-label">
+        <span id="sidebar-tools-label" class="field-label sidebar-section">Tools</span>
+        <button id="open-image-translation" type="button" class="nav-item nav-tool"><span class="nav-tool-icon" aria-hidden="true">文A</span>Image Translation</button>
+        <button id="open-video-translation" type="button" class="nav-item nav-tool"><span class="nav-tool-icon" aria-hidden="true">▶︎</span>Video Translation</button>
+      </nav>
       <button id="open-history" type="button" class="nav-item sidebar-history">History</button>
       <button id="open-settings" type="button" class="nav-item sidebar-settings">Global settings</button>
     </aside>

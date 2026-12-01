@@ -24,6 +24,7 @@
   "scripts": {
     "start": "bun src/server/main.ts",
     "mock": "bun scripts/mock-model-studio.ts",
+    "mock:aidge": "bun scripts/mock-aidge.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
