@@ -3,18 +3,20 @@
  * All operations are `POST <endpoint>/` with the action in `x-acs-action` and the parameters as an
  * `application/x-www-form-urlencoded` body (booleans "true"/"false", arrays JSON-encoded).
  *
- * The exact bearer-token format is not verified live, so two auth modes exist and the credential
- * probe picks the one Aidge accepts:
+ * Two auth modes exist and the credential probe picks the one Aidge accepts:
+ *  - `authorization-bearer` (default, verified live): header `Authorization: Bearer <key>`
  *  - `acs-bearer`: header `x-acs-bearer-token: <key>` + query `SignatureType=BEARERTOKEN`
- *  - `authorization-bearer`: header `Authorization: Bearer <key>`
+ *    (the live gateway answers 403 UnsupportedSignatureType; kept as a fallback)
+ * `Format=JSON` is always sent: without it the gateway answers in XML even with `Accept: application/json`.
  * Keep the wire format in this module only, so a format change is a one-file edit.
  * The recorded copy of a request never contains the key.
  */
 
 export const AIDGE_API_VERSION = "2026-04-28";
 export const AIDGE_DEFAULT_ENDPOINT = "https://aidge.ap-southeast-1.aliyuncs.com";
-export const AIDGE_AUTH_MODES = ["acs-bearer", "authorization-bearer"] as const;
+export const AIDGE_AUTH_MODES = ["authorization-bearer", "acs-bearer"] as const;
 export type AidgeAuthMode = (typeof AIDGE_AUTH_MODES)[number];
+export const AIDGE_DEFAULT_AUTH_MODE: AidgeAuthMode = AIDGE_AUTH_MODES[0];
 export const HIDDEN_KEY = "<API key hidden>";
 
 export type AidgeParamValue = string | number | boolean | string[] | undefined;
@@ -66,6 +68,7 @@ function requestUrl(endpoint: string, authMode: AidgeAuthMode): string {
   url.pathname = url.pathname.replace(/\/+$/, "") + "/";
   url.search = "";
   url.hash = "";
+  url.searchParams.set("Format", "JSON");
   if (authMode === "acs-bearer") url.searchParams.set("SignatureType", "BEARERTOKEN");
   return url.toString();
 }

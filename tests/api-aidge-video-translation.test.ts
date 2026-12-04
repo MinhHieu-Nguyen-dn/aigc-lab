@@ -46,7 +46,7 @@ describe("video translation", () => {
 
     const actions = h.aidge.requests.map((r) => r.action);
     expect(actions).toEqual(["VideoTranslation", "QueryAsyncTaskResult", "QueryAsyncTaskResult", "QueryAsyncTaskResult"]);
-    expect(h.aidge.requests.every((r) => r.authMode === "acs-bearer")).toBe(true);
+    expect(h.aidge.requests.every((r) => r.authMode === "authorization-bearer")).toBe(true);
 
     const range = await fetch(h.app.url + job.result.videoUrl, { headers: { range: "bytes=4-7" } });
     expect(range.status).toBe(206);

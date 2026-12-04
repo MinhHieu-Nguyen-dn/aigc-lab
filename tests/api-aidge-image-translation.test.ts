@@ -41,8 +41,8 @@ describe("image translation", () => {
     expect(res.status).toBe(202);
     expect(res.data).toMatchObject({ kind: "image", status: "running", estimatedCostUsd: null });
     expect(res.data.id).toMatch(/^tj_/);
-    expect(res.data.request.headers["x-acs-bearer-token"]).toBe("<API key hidden>");
-    expect(res.data.request.url).toBe(`${h.aidge.url}/?SignatureType=BEARERTOKEN`);
+    expect(res.data.request.headers.authorization).toBe("Bearer <API key hidden>");
+    expect(res.data.request.url).toBe(`${h.aidge.url}/?Format=JSON`);
     expect(res.data.request.params).toEqual({
       SourceLanguage: "zh", TargetLanguage: "en", ImageUrl: "https://example.com/product.jpg",
       IncludingProductArea: "true", UseImageEditor: "true", Glossary: "杯子:mug",

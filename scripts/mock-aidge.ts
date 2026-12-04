@@ -7,6 +7,7 @@
  * Then in Global settings set the Aidge endpoint to http://127.0.0.1:4198 and the key to `good-aidge-key`.
  *
  * Behaviour (POST /, action from `x-acs-action` header or `?Action=`; params form-urlencoded):
+ *  - JSON envelope only with `?Format=JSON` (XML otherwise, like the live gateway);
  *  - key accepted via `x-acs-bearer-token` (+ `?SignatureType=BEARERTOKEN`) or `Authorization: Bearer`;
  *    `authModes` restricts which mode is accepted. Wrong/missing key -> 401 InvalidApiKey.
  *  - ImageTranslationPro: ImageUrl containing "fail" -> 400 ImageDownloadFailed; containing "nodownload" ->
@@ -74,7 +75,8 @@ export function startMockAidge(opts: MockAidgeOptions = {}) {
 
   function queryTask(p: Record<string, string>): Response {
     const task = p.TaskId ? tasks.get(p.TaskId) : undefined;
-    if (!task) return envelope(400, "InvalidParameter", "task not found");
+    // Mirrors the live gateway: an unknown TaskId is HTTP 200 with Success:false.
+    if (!task) return Response.json({ RequestId: crypto.randomUUID(), Code: "InvalidParameter", Message: "Invalid request parameter: invalid taskId", Success: false });
     if (state.queryErrors > 0) {
       state.queryErrors--;
       return envelope(503, "DownstreamUnavailable", "Service temporarily unavailable");
@@ -130,6 +132,10 @@ export function startMockAidge(opts: MockAidgeOptions = {}) {
       else if (!action) res = envelope(400, "MissingParameter", "Action is required");
       else res = dispatch(action, params);
       record.status = res.status;
+      // Mirrors the live gateway: the envelope is XML unless the query asks for Format=JSON.
+      if (url.searchParams.get("Format") !== "JSON") {
+        return new Response(`<?xml version='1.0' encoding='UTF-8'?><${action || "Error"}Response><Code>NeedFormatJson</Code></${action || "Error"}Response>`, { status: res.status, headers: { "content-type": "text/xml;charset=utf-8" } });
+      }
       return res;
     },
   });

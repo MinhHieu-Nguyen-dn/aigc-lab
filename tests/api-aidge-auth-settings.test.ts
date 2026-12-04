@@ -9,7 +9,7 @@ let h: AidgeHarness;
 let fallbackOnly: MockAidge;
 beforeAll(async () => {
   h = await createAidgeHarness();
-  fallbackOnly = startMockAidge({ port: 0, authModes: ["authorization-bearer"] });
+  fallbackOnly = startMockAidge({ port: 0, authModes: ["acs-bearer"] });
 });
 afterAll(async () => {
   fallbackOnly.stop();
@@ -19,20 +19,20 @@ afterAll(async () => {
 describe("aidge auth settings", () => {
   test("GET without anything configured -> default endpoint, no key", async () => {
     const res = await h.api("GET", "/api/aidge/credentials");
-    expect(res.data).toEqual({ endpoint: "https://aidge.ap-southeast-1.aliyuncs.com", apiKeyMasked: "", hasKey: false, source: "none", authMode: "acs-bearer" });
+    expect(res.data).toEqual({ endpoint: "https://aidge.ap-southeast-1.aliyuncs.com", apiKeyMasked: "", hasKey: false, source: "none", authMode: "authorization-bearer" });
   });
 
-  test("PUT saves with mode 600, masks the key and probes ok with acs-bearer", async () => {
+  test("PUT saves with mode 600, masks the key and probes ok with Authorization: Bearer", async () => {
     h.aidge.requests.length = 0;
     const res = await saveAidgeKey(h);
     expect(res.status).toBe(200);
     expect(res.data.saved).toBe(true);
-    expect(res.data.credentials).toEqual({ endpoint: h.aidge.url, apiKeyMasked: "****-key", hasKey: true, source: "stored", authMode: "acs-bearer" });
-    expect(res.data.test).toMatchObject({ ok: true, kind: "ok", httpStatus: 400, authMode: "acs-bearer", message: "API key accepted" });
+    expect(res.data.credentials).toEqual({ endpoint: h.aidge.url, apiKeyMasked: "****-key", hasKey: true, source: "stored", authMode: "authorization-bearer" });
+    expect(res.data.test).toMatchObject({ ok: true, kind: "ok", httpStatus: 200, authMode: "authorization-bearer", message: "API key accepted" });
     expect(statSync(join(h.imagesDir, "aidge-credentials.json")).mode & 0o777).toBe(0o600);
     const [probe] = h.aidge.requests;
     expect(probe.action).toBe("QueryAsyncTaskResult");
-    expect(probe.authMode).toBe("acs-bearer");
+    expect(probe.authMode).toBe("authorization-bearer");
     expect(probe.params.TaskId).toStartWith("probe-");
     expect(probe.headers["x-acs-version"]).toBe("2026-04-28");
     expect(probe.headers["x-acs-date"]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
@@ -40,16 +40,16 @@ describe("aidge auth settings", () => {
     expect(probe.headers["content-type"]).toBe("application/x-www-form-urlencoded");
   });
 
-  test("probe falls back to Authorization: Bearer and PUT persists that mode", async () => {
+  test("probe falls back to x-acs-bearer-token and PUT persists that mode", async () => {
     const test1 = await h.api("POST", "/api/aidge/credentials/test", { endpoint: fallbackOnly.url, apiKey: MOCK_AIDGE_GOOD_KEY });
-    expect(test1.data).toMatchObject({ ok: true, kind: "ok", authMode: "authorization-bearer" });
-    expect(fallbackOnly.requests.map((r) => [r.authMode, r.status])).toEqual([["acs-bearer", 401], ["authorization-bearer", 400]]);
+    expect(test1.data).toMatchObject({ ok: true, kind: "ok", authMode: "acs-bearer" });
+    expect(fallbackOnly.requests.map((r) => [r.authMode, r.status])).toEqual([["authorization-bearer", 401], ["acs-bearer", 200]]);
     const put = await h.api("PUT", "/api/aidge/credentials", { endpoint: fallbackOnly.url, apiKey: MOCK_AIDGE_GOOD_KEY });
-    expect(put.data.credentials.authMode).toBe("authorization-bearer");
+    expect(put.data.credentials.authMode).toBe("acs-bearer");
     // Saved mode is tried first next time.
     fallbackOnly.requests.length = 0;
     expect((await h.api("POST", "/api/aidge/credentials/test", {})).data.kind).toBe("ok");
-    expect(fallbackOnly.requests.map((r) => r.authMode)).toEqual(["authorization-bearer"]);
+    expect(fallbackOnly.requests.map((r) => r.authMode)).toEqual(["acs-bearer"]);
     await saveAidgeKey(h);
   });
 
@@ -89,7 +89,7 @@ describe("aidge auth settings", () => {
     process.env.AIDGE_ENDPOINT = h.aidge.url;
     try {
       const view = await h.api("GET", "/api/aidge/credentials");
-      expect(view.data).toEqual({ endpoint: h.aidge.url, apiKeyMasked: "****-key", hasKey: true, source: "env", authMode: "acs-bearer" });
+      expect(view.data).toEqual({ endpoint: h.aidge.url, apiKeyMasked: "****-key", hasKey: true, source: "env", authMode: "authorization-bearer" });
       expect((await h.api("POST", "/api/aidge/credentials/test", {})).data.kind).toBe("ok");
     } finally {
       delete process.env.AIDGE_API_KEY;

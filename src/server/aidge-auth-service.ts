@@ -8,6 +8,7 @@ import {
   aidgeAuthView, defaultAidgeEndpoint, envAidgeKey, loadAidgeAuth, normaliseAidgeEndpoint, resolveAidgeConnection, saveAidgeAuth,
   type AidgeAuthView,
 } from "./aidge-auth-store.ts";
+import { AIDGE_DEFAULT_AUTH_MODE } from "./aidge-request-builder.ts";
 import { HttpError } from "./http-utils.ts";
 import { sameOrigin } from "./model-studio-auth-store.ts";
 
@@ -45,7 +46,7 @@ export async function saveAidgeAuthFromBody(
     throw new HttpError(400, CHANGED_HOST_MESSAGE);
   }
   const apiKey = newKey ?? keptKey ?? "";
-  const preferred = stored?.authMode ?? "acs-bearer";
+  const preferred = stored?.authMode ?? AIDGE_DEFAULT_AUTH_MODE;
   // Without a stored key the env fallback (same origin, checked above) is what will be used, so that is what gets probed.
   const probeKey = apiKey || envAidgeKey();
   const test = await probeAidge(endpoint, probeKey, preferred);

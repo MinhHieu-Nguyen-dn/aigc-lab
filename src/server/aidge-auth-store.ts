@@ -7,7 +7,7 @@
  */
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AIDGE_DEFAULT_ENDPOINT, isAidgeAuthMode, type AidgeAuthMode, type AidgeConnection } from "./aidge-request-builder.ts";
+import { AIDGE_DEFAULT_AUTH_MODE, AIDGE_DEFAULT_ENDPOINT, isAidgeAuthMode, type AidgeAuthMode, type AidgeConnection } from "./aidge-request-builder.ts";
 import { HttpError, isRecord } from "./http-utils.ts";
 import { maskKey, sameOrigin } from "./model-studio-auth-store.ts";
 
@@ -75,7 +75,7 @@ export function loadAidgeAuth(imagesDir: string): StoredAidgeAuth | null {
   return {
     endpoint: raw.endpoint,
     apiKey: typeof raw.apiKey === "string" ? raw.apiKey : "",
-    authMode: isAidgeAuthMode(raw.authMode) ? raw.authMode : "acs-bearer",
+    authMode: isAidgeAuthMode(raw.authMode) ? raw.authMode : AIDGE_DEFAULT_AUTH_MODE,
   };
 }
 
@@ -97,7 +97,7 @@ export function deleteAidgeAuth(imagesDir: string): void {
 export function resolveAidgeConnection(imagesDir: string): AidgeConnection & { source: AidgeAuthView["source"] } {
   const stored = loadAidgeAuth(imagesDir);
   const endpoint = stored?.endpoint ?? defaultAidgeEndpoint();
-  const authMode = stored?.authMode ?? "acs-bearer";
+  const authMode = stored?.authMode ?? AIDGE_DEFAULT_AUTH_MODE;
   if (stored?.apiKey) return { endpoint, apiKey: stored.apiKey, authMode, source: "stored" };
   // The env key belongs to the env/default endpoint; never pair it with a different stored host.
   const key = sameOrigin(endpoint, defaultAidgeEndpoint()) ? envAidgeKey() : "";

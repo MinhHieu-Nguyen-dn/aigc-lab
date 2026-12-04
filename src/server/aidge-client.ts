@@ -5,7 +5,7 @@
  * The API key only ever lives in the wire headers; nothing here logs or returns it.
  */
 import {
-  AIDGE_AUTH_MODES, buildAidgeRequest, type AidgeAuthMode, type AidgeConnection, type BuiltAidgeRequest,
+  AIDGE_AUTH_MODES, AIDGE_DEFAULT_AUTH_MODE, buildAidgeRequest, type AidgeAuthMode, type AidgeConnection, type BuiltAidgeRequest,
 } from "./aidge-request-builder.ts";
 import { isRecord } from "./http-utils.ts";
 
@@ -102,7 +102,8 @@ export function classifyProbe(outcome: AidgeOutcome, authMode: AidgeAuthMode): A
   }
   if (isAuthFailure(outcome)) return { ok: false, kind: "invalid_key", httpStatus, latencyMs, message: `API key rejected${upstream}` };
   const notFound = /Param|NotFound|not.?exist|not found/i.test(`${outcome.code ?? ""} ${outcome.message ?? ""}`);
-  if (outcome.ok || ((httpStatus === 400 || httpStatus === 404) && notFound)) {
+  // The live gateway reports the unknown probe TaskId as HTTP 200 + Success:false + InvalidParameter.
+  if (outcome.ok || (httpStatus !== undefined && httpStatus < 500 && notFound)) {
     return { ok: true, kind: "ok", httpStatus, latencyMs, authMode, message: "API key accepted" };
   }
   return { ok: false, kind: "unexpected", httpStatus, latencyMs, message: `Unexpected response${httpStatus ? ` HTTP ${httpStatus}` : ""}${upstream}` };
@@ -112,7 +113,7 @@ export function classifyProbe(outcome: AidgeOutcome, authMode: AidgeAuthMode): A
  * Probes with `preferred` first, then the other mode while the key is reported invalid.
  * Returns the first non-invalid_key result, or the first result when every mode was rejected.
  */
-export async function probeAidge(endpoint: string, apiKey: string, preferred: AidgeAuthMode = "acs-bearer"): Promise<AidgeTestResult> {
+export async function probeAidge(endpoint: string, apiKey: string, preferred: AidgeAuthMode = AIDGE_DEFAULT_AUTH_MODE): Promise<AidgeTestResult> {
   if (!apiKey) return { ok: false, kind: "invalid_key", message: "No Aidge API key configured", latencyMs: 0 };
   const modes = [preferred, ...AIDGE_AUTH_MODES.filter((m) => m !== preferred)];
   let first: AidgeTestResult | undefined;
