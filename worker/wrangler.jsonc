@@ -1,0 +1,28 @@
+{
+  // Image Model Lab on Cloudflare Workers (Free plan). Deploy from this directory:
+  //   wrangler d1 migrations apply aigc-lab-db --remote && wrangler deploy
+  "name": "aigc-lab",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-08",
+  // node:path is used by shared validation modules; no filesystem access exists in the Worker.
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS",
+    // The Worker runs first so the password gate covers assets and the SPA fallback alike.
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "aigc-lab-db", "database_id": "4623db26-fe23-46e9-b8fd-1dbb9eb588ad", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "aigc-lab-media" }
+  ],
+  // Every minute: poll async video tasks, advance unfinished runs and translation jobs.
+  "triggers": { "crons": ["* * * * *"] },
+  "routes": [
+    { "pattern": "aigc-lab.aisa-vnm-ali.hieunm.fyi", "custom_domain": true }
+  ],
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}

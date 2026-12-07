@@ -1,0 +1,63 @@
+/**
+ * Worker entry: password gate first (covers assets and API alike), then API routes, /files
+ * from R2, the ad canvas, and Workers Static Assets with an index.html SPA fallback for
+ * extensionless non-/api, non-/files, non-/canvas paths. The scheduled handler (cron) advances
+ * async video tasks and unfinished runs.
+ */
+import { Router } from "../../src/server/router.ts";
+import { isSpaPath } from "../../src/server/spa-paths.ts";
+import { errorResponse } from "./lib/http.ts";
+import { withFramingProtection } from "./lib/http.ts";
+import { makeContext, type WorkerContext } from "./context.ts";
+import { gateResponse } from "./gate.ts";
+import { serveFilesRoute } from "./lib/files.ts";
+import { registerCapabilitiesRoutes } from "./capabilities.ts";
+import { registerProjectTaskRoutes } from "./routes/projects.ts";
+import { registerRefRoutes } from "./routes/refs.ts";
+import { registerCatalogRoutes } from "./routes/catalog.ts";
+import { registerCredentialRoutes } from "./routes/credentials.ts";
+
+function buildApiRouter(): Router<WorkerContext> {
+  const router = new Router<WorkerContext>();
+  registerProjectTaskRoutes(router);
+  registerRefRoutes(router);
+  registerCatalogRoutes(router);
+  registerCredentialRoutes(router);
+  registerCapabilitiesRoutes(router);
+  return router;
+}
+
+const apiRouter = buildApiRouter();
+
+/** Static assets via the ASSETS binding; deep links fall back to the SPA shell. */
+async function serveStatic(req: Request, env: Env, url: URL): Promise<Response> {
+  const res = await env.ASSETS.fetch(req);
+  if (res.status !== 404) return res;
+  if (req.method !== "GET" && req.method !== "HEAD") return errorResponse(405, "Method not allowed");
+  if (isSpaPath(url.pathname)) {
+    const index = await env.ASSETS.fetch(new Request(new URL("/index.html", url.origin), { method: "GET" }));
+    if (index.ok) {
+      return new Response(index.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+    }
+  }
+  return errorResponse(404, "Not found");
+}
+
+export default {
+  async fetch(req: Request, env: Env, exec: ExecutionContext): Promise<Response> {
+    const url = new URL(req.url);
+    const gated = await gateResponse(req, env, url);
+    if (gated) return withFramingProtection(gated);
+    const ctx = makeContext(env, exec);
+    const pathname = url.pathname;
+    let res: Response;
+    if (pathname === "/api" || pathname.startsWith("/api/")) {
+      res = (await apiRouter.handle(req, pathname, ctx)) ?? errorResponse(404, "Not found");
+    } else if (pathname.startsWith("/files/")) {
+      res = await serveFilesRoute(ctx, pathname, req.headers.get("range"));
+    } else {
+      res = await serveStatic(req, env, url);
+    }
+    return withFramingProtection(res);
+  },
+};
