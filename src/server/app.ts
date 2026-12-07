@@ -21,6 +21,7 @@ import { serveImagesFile, servePublic } from "./static-files.ts";
 import { DEFAULT_POLL_INTERVAL_MS, recoverTranslationJobs, stopTranslationPolling } from "./translation-video-poller.ts";
 import { DEFAULT_VIDEO_POLL_INTERVAL_MS, resumeVideoPolling, stopVideoPolling } from "./video-task-poller.ts";
 import { registerLeaderboardRoutes } from "./routes/leaderboard-routes.ts";
+import { createCanvasHandler } from "./routes/canvas-routes.ts";
 
 export interface AppOptions {
   imagesDir: string;
@@ -77,6 +78,7 @@ function withFramingProtection(res: Response): Response {
 export function startApp(opts: AppOptions): RunningApp {
   const ctx = createContext(opts.imagesDir, opts.publicDir, opts.translationPollIntervalMs, opts.videoPollIntervalMs);
   const router = buildRouter();
+  const canvas = createCanvasHandler((req) => server.timeout(req, 0));
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: opts.port,
@@ -89,6 +91,7 @@ export function startApp(opts: AppOptions): RunningApp {
       const { pathname } = new URL(req.url);
       let res: Response;
       if (pathname.startsWith("/api/")) res = (await router.handle(req, pathname, ctx)) ?? errorResponse(404, "Not found");
+      else if (pathname === "/canvas" || pathname.startsWith("/canvas/")) res = await canvas(req, pathname, ctx);
       else if (req.method !== "GET" && req.method !== "HEAD") res = errorResponse(405, "Method not allowed");
       else if (pathname.startsWith("/files/")) res = serveImagesFile(ctx, pathname.slice("/files/".length), req.headers.get("range"));
       else res = servePublic(ctx, pathname);

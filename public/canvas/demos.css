@@ -1,0 +1,29 @@
+/* Recorded-demo gallery (/demos.html). The viewer itself is the app.css canvas. */
+body.demos{overflow:auto;height:auto;min-height:100%}
+body.demos.wc-viewer{overflow:hidden;height:100%}
+body.demos.wc-viewer #gallery{display:none}
+#gallery{max-width:1080px;margin:0 auto;padding:32px 24px 64px}
+.dg-head{display:flex;align-items:center;gap:12px}
+.dg-logo{width:40px;height:40px;display:grid;place-items:center;flex:none}
+.dg-logo img{width:34px;height:34px}
+.dg-brand .wordmark{height:16px}
+.dg-head .grow{flex:1}
+.dg-title{font-size:26px;letter-spacing:-.02em;margin:22px 0 6px}
+.dg-lead{color:var(--muted);font-size:14px;line-height:1.65;max-width:760px;margin:0 0 24px}
+.dg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.dg-card{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:var(--radius);border:1px solid var(--border2);background:var(--panel);transition:border-color .15s}
+.dg-card:hover{border-color:var(--accent)}
+.dg-thumb{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--panel3);display:grid;place-items:center;color:var(--faint)}
+.dg-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.dg-thumb .tag{position:absolute;top:8px;right:8px}
+.dg-card h3{margin:0;font-size:15px;line-height:1.45;letter-spacing:-.01em}
+.dg-meta{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.dg-actions{display:flex;gap:8px;margin-top:auto;padding-top:4px}
+.dg-actions .btn{flex:1}
+.dg-foot{margin-top:28px;font-size:12px;color:var(--faint);line-height:1.6}
+.dg-note{padding:16px;border:1px dashed var(--border2);border-radius:var(--radius);color:var(--muted)}
+.tag.ok{background:var(--ok-soft);color:var(--ok)}
+/* viewer chrome: the fixed shareNav cluster owns the top-right corner, and the
+   workspace/settings/lang buttons are redundant or misleading on a recordings page */
+body.wc-viewer .topbar{padding-right:150px}
+body.wc-viewer #btnSwitch,body.wc-viewer #btnSettings,body.wc-viewer #btnLang{display:none}
