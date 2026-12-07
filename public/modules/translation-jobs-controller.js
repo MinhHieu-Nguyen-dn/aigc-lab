@@ -5,6 +5,7 @@
  * the whole list. `onChange` fires after every state change; `dispose()` stops all timers.
  */
 import { api, enc, asArray } from './api-client.js';
+import { state } from './app-state.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { confirmAction } from './modal-dialogs.js';
 
@@ -14,6 +15,20 @@ export function createTranslationJobsController({ kind, pollMs, pollMode, onChan
   let disposed = false;
 
   const notify = () => { if (!disposed) onChange(ctl); };
+  const stepping = new Set();
+
+  /** Client-driven deployments advance one job unit per step request. */
+  function driveSteps() {
+    if (state.capabilities?.runDriver !== 'client') return;
+    for (const job of ctl.jobs.filter((j) => j.status === 'running')) {
+      if (stepping.has(job.id)) continue;
+      stepping.add(job.id);
+      api.post(`/api/translations/${enc(job.id)}/step`, {})
+        .then((fresh) => { if (fresh?.id && !disposed && ctl.jobs.some((j) => j.id === fresh.id)) { replace(fresh); notify(); } })
+        .catch(() => { /* poll surfaces errors */ })
+        .finally(() => stepping.delete(job.id));
+    }
+  }
   const hasRunning = () => ctl.jobs.some((j) => j.status === 'running');
 
   function schedule() {
@@ -44,6 +59,7 @@ export function createTranslationJobsController({ kind, pollMs, pollMode, onChan
       }
       if (disposed) return;
       notify();
+      driveSteps();
     } catch (err) {
       console.error('Translation poll failed', err); // transient; the next tick retries
     }
@@ -81,6 +97,7 @@ export function createTranslationJobsController({ kind, pollMs, pollMode, onChan
     ctl.selectedId = job.id;
     notify();
     schedule();
+    driveSteps();
   };
 
   ctl.remove = async (id) => {

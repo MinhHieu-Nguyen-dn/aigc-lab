@@ -19,6 +19,8 @@ export const state = {
   runsTaskId: null,
   runsLoading: false,
   selectedRunId: null,
+  // GET /api/capabilities: how this deployment drives runs and manages credentials.
+  capabilities: null,
 };
 
 const listeners = new Map();

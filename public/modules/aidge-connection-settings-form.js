@@ -78,6 +78,26 @@ export function createAidgeConnectionSettingsForm() {
 
   function apply(data) {
     current = data ?? null;
+    if (data?.managed) {
+      sourceBadge.textContent = 'Server-managed';
+      sourceBadge.className = 'badge status-info';
+      endpoint.value = data?.endpoint && data.endpoint !== AIDGE_DEFAULT_ENDPOINT ? data.endpoint : '';
+      endpoint.disabled = true;
+      apiKey.value = '';
+      apiKey.disabled = true;
+      apiKey.placeholder = 'Managed by the server';
+      saveBtn.disabled = true;
+      removeBtn.disabled = true;
+      removeBtn.hidden = true;
+      keyNote.textContent = data?.hasKey ? `Server key: ${data.apiKeyMasked ?? '(masked)'}` : 'No server key configured.';
+      authNote.textContent = data?.authMode ? `Auth mode: ${data.authMode}` : '';
+      authNote.hidden = !authNote.textContent;
+      return;
+    }
+    endpoint.disabled = false;
+    apiKey.disabled = false;
+    saveBtn.disabled = false;
+    removeBtn.disabled = false;
     const source = SOURCE_BADGES[data?.source] ? data.source : 'none';
     const [label, cls] = SOURCE_BADGES[source];
     sourceBadge.textContent = label;

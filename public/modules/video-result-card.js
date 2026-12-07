@@ -30,10 +30,12 @@ function renderVideos(result, run, { alias, onRated }) {
   if (!videos.length) return null;
   const name = alias ?? (result.label || result.modelKey);
   return h('div', { class: 'card-videos' }, videos.map((video, i) => h('figure', { class: 'card-video' },
-    h('video', {
-      src: video.url, controls: true, preload: 'metadata', playsInline: true,
-      'aria-label': `${name} · video ${i + 1}`,
-    }),
+    video.expired
+      ? h('div', { class: 'card-running', role: 'note' }, h('span', {}, 'Video expired — files on this deployment are kept for 72 hours.'))
+      : h('video', {
+        src: video.url, controls: true, preload: 'metadata', playsInline: true,
+        'aria-label': `${name} · video ${i + 1}`,
+      }),
     h('figcaption', { class: 'row between small' },
       h('span', { class: 'muted' }, [
         video.width && video.height ? `${video.width}×${video.height}` : '',
@@ -45,7 +47,7 @@ function renderVideos(result, run, { alias, onRated }) {
           runId: run.id, modelKey: result.modelKey, index: i, image: video,
           onRated: (rating) => { recordRating(run.id, result.modelKey, i, rating); onRated?.(); },
         }),
-        h('a', { href: video.url, download: fileName(video.url, i) }, 'Download'))))));
+        video.expired ? null : h('a', { href: video.url, download: fileName(video.url, i) }, 'Download'))))));
 }
 
 function renderMetrics(result, blind) {
