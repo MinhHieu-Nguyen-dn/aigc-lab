@@ -7,3 +7,8 @@ declare namespace Cloudflare {
     D1_MIGRATIONS: { name: string; queries: string[] }[];
   }
 }
+
+/** cloudflare:test env typing: the generated Env plus test bindings. */
+declare module "cloudflare:test" {
+  interface ProvidedEnv extends Env {}
+}

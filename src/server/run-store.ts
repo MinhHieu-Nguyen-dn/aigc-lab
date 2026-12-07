@@ -71,6 +71,8 @@ export interface ModelResult {
   taskStatus?: string;
   /** When the create call was sent (ISO); `latencyMs` runs from here to the terminal status. */
   submittedAt?: string;
+  /** Worker only: epoch ms of the first consecutive transient poll failure (retry bookkeeping). */
+  pollFailingSince?: number;
   submitLatencyMs?: number;
   videos?: ResultVideo[];
 }

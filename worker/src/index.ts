@@ -16,6 +16,11 @@ import { registerProjectTaskRoutes } from "./routes/projects.ts";
 import { registerRefRoutes } from "./routes/refs.ts";
 import { registerCatalogRoutes } from "./routes/catalog.ts";
 import { registerCredentialRoutes } from "./routes/credentials.ts";
+import { registerRunRoutes } from "./routes/runs.ts";
+import { registerTranslationRoutes } from "./routes/translations.ts";
+import { registerRatingsHistoryRoutes } from "./routes/ratings-history.ts";
+import { createCanvasHandler } from "./routes/canvas.ts";
+import { cronTick } from "./cron.ts";
 
 function buildApiRouter(): Router<WorkerContext> {
   const router = new Router<WorkerContext>();
@@ -24,10 +29,14 @@ function buildApiRouter(): Router<WorkerContext> {
   registerCatalogRoutes(router);
   registerCredentialRoutes(router);
   registerCapabilitiesRoutes(router);
+  registerRunRoutes(router);
+  registerTranslationRoutes(router);
+  registerRatingsHistoryRoutes(router);
   return router;
 }
 
 const apiRouter = buildApiRouter();
+const canvasHandler = createCanvasHandler();
 
 /** Static assets via the ASSETS binding; deep links fall back to the SPA shell. */
 async function serveStatic(req: Request, env: Env, url: URL): Promise<Response> {
@@ -55,9 +64,15 @@ export default {
       res = (await apiRouter.handle(req, pathname, ctx)) ?? errorResponse(404, "Not found");
     } else if (pathname.startsWith("/files/")) {
       res = await serveFilesRoute(ctx, pathname, req.headers.get("range"));
+    } else if (pathname === "/canvas" || pathname.startsWith("/canvas/")) {
+      res = await canvasHandler(req, pathname, ctx);
     } else {
       res = await serveStatic(req, env, url);
     }
     return withFramingProtection(res);
+  },
+
+  async scheduled(_event: ScheduledEvent, env: Env, exec: ExecutionContext): Promise<void> {
+    exec.waitUntil(cronTick(makeContext(env, exec)));
   },
 };

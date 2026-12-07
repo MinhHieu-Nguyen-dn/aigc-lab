@@ -13,8 +13,48 @@ export async function putBytes(media: R2Bucket, key: string, bytes: Uint8Array |
   await media.put(key, bytes, contentType ? { httpMetadata: { contentType } } : undefined);
 }
 
-export async function putStream(media: R2Bucket, key: string, body: ReadableStream<Uint8Array>, contentType?: string): Promise<void> {
-  await media.put(key, body, contentType ? { httpMetadata: { contentType } } : undefined);
+/**
+ * Streams a body into R2. workerd requires a known length for a plain put, so when the
+ * length is declared we pipe through a FixedLengthStream; otherwise we fall back to a
+ * multipart upload buffering one 8MB part at a time (bounded memory).
+ */
+export async function putStream(media: R2Bucket, key: string, body: ReadableStream<Uint8Array>, contentType?: string, knownLength?: number): Promise<void> {
+  const httpMetadata = contentType ? { contentType } : undefined;
+  if (knownLength !== undefined && knownLength >= 0) {
+    const fixed = new FixedLengthStream(knownLength);
+    const piped = body.pipeTo(fixed.writable).catch(() => undefined);
+    await media.put(key, fixed.readable, httpMetadata ? { httpMetadata } : undefined);
+    await piped;
+    return;
+  }
+  const upload = await media.createMultipartUpload(key, httpMetadata ? { httpMetadata } : undefined);
+  const PART_BYTES = 8 * 1024 * 1024;
+  const parts: R2UploadedPart[] = [];
+  let pending: Uint8Array[] = [];
+  let pendingBytes = 0;
+  const flush = async (): Promise<void> => {
+    if (!pendingBytes) return;
+    const buf = new Uint8Array(pendingBytes);
+    let off = 0;
+    for (const chunk of pending) { buf.set(chunk, off); off += chunk.byteLength; }
+    pending = []; pendingBytes = 0;
+    parts.push(await upload.uploadPart(parts.length + 1, buf));
+  };
+  try {
+    const reader = body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pending.push(value); pendingBytes += value.byteLength;
+      if (pendingBytes >= PART_BYTES) await flush();
+    }
+    await flush();
+    if (!parts.length) parts.push(await upload.uploadPart(1, new Uint8Array(0)));
+    await upload.complete(parts);
+  } catch (err) {
+    await upload.abort().catch(() => undefined);
+    throw err;
+  }
 }
 
 /** Streams one object into another key (R2 has no server-side copy). False when the source is gone. */

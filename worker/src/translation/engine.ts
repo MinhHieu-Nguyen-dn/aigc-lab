@@ -1,0 +1,72 @@
+/**
+ * Translation use-cases for the Worker: create/delete jobs and advanceTranslationJob, which
+ * performs ONE unit of work under a D1 lease (image: the sync Aidge call + image copies;
+ * video: submit, or one query + optional downloads). Client steps, cron and poll-on-read all
+ * go through it, so a job is never executed twice concurrently. Credentials are Worker secrets.
+ */
+import { buildAidgeRequest } from "../../../src/server/aidge-request-builder.ts";
+import { parseImageTranslationBody, parseVideoTranslationBody } from "../../../src/server/translation-input-validation.ts";
+import { HttpError } from "../lib/http.ts";
+import { newId } from "../lib/d1.ts";
+import { assetKey, deletePrefix } from "../lib/r2.ts";
+import { aidgeAuth, type WorkerContext } from "../context.ts";
+import {
+  acquireJobLease, deleteTranslationJobRow, failTranslationJob, getTranslationJob, insertTranslationJob,
+  releaseJobLease, touchJobPoll, type TranslationJob, type TranslationKind,
+} from "../store/translations.ts";
+import { runImageStep } from "./image-job.ts";
+import { runVideoStep } from "./video-job.ts";
+
+export const NO_KEY_MESSAGE = "Aidge API key is not configured on the server.";
+/** Covers the worst-case step (10-minute video download timeout) so a live lease is never stolen. */
+const LEASE_MS = 660_000;
+
+function requireConnection(ctx: WorkerContext) {
+  const conn = aidgeAuth(ctx);
+  if (!conn.apiKey) throw new HttpError(400, NO_KEY_MESSAGE);
+  return conn;
+}
+
+/** Validates the body, records the request (key hidden) and persists a "running" job; work starts on step/cron. */
+export async function startTranslation(ctx: WorkerContext, kind: TranslationKind, body: Record<string, unknown>): Promise<TranslationJob> {
+  const { input, params } = kind === "image" ? parseImageTranslationBody(body) : parseVideoTranslationBody(body);
+  const built = buildAidgeRequest(requireConnection(ctx), kind === "image" ? "ImageTranslationPro" : "VideoTranslation", params);
+  const id = newId("tj");
+  return insertTranslationJob(ctx, id, kind, input, built.recorded);
+}
+
+export function parseKindFilter(raw: string | null): TranslationKind | undefined {
+  if (raw === null || raw === "") return undefined;
+  if (raw !== "image" && raw !== "video") throw new HttpError(400, "'kind' must be \"image\" or \"video\"");
+  return raw;
+}
+
+export async function deleteTranslationJob(ctx: WorkerContext, id: string): Promise<void> {
+  await getTranslationJob(ctx, id);
+  await deleteTranslationJobRow(ctx, id);
+  await deletePrefix(ctx.media, assetKey(`translations/${id}/`));
+}
+
+export interface AdvanceOptions {
+  /** Video media copies into R2; quick polls set false and leave completion to a step or cron. */
+  downloads?: boolean;
+}
+
+/** Drives one unit of work synchronously and returns the updated job (404 when it does not exist). */
+export async function advanceTranslationJob(ctx: WorkerContext, id: string, opts: AdvanceOptions = {}): Promise<TranslationJob> {
+  const job = await getTranslationJob(ctx, id);
+  if (job.status !== "running") return job;
+  if (!(await acquireJobLease(ctx, id, LEASE_MS))) return job;
+  try {
+    await touchJobPoll(ctx, id);
+    if (job.kind === "image") await runImageStep(ctx, job);
+    else await runVideoStep(ctx, job, opts.downloads ?? true);
+  } catch (err) {
+    const message = (err as Error)?.message ?? String(err);
+    console.error(`translation ${id}: ${message}`);
+    await failTranslationJob(ctx, id, { code: "InternalError", message: `Failed to process the job: ${message}` }).catch(() => undefined);
+  } finally {
+    await releaseJobLease(ctx, id);
+  }
+  return getTranslationJob(ctx, id);
+}
