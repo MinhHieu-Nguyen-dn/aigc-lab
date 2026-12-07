@@ -11,6 +11,7 @@ import { formatBytes } from './format-helpers.js';
 import { enqueueSerial } from './task-autosave.js';
 import { openReferenceGallery } from './image-gallery-lightbox.js';
 import { uploadRefFiles, imageFilesFrom, dragHasFiles, REF_ACCEPT } from './ref-upload.js';
+import { createReorderDragState, bindReorderDrag } from './ref-reorder-drag.js';
 
 /** The panel of the currently mounted task receives pasted images. */
 let activePanel = null;
@@ -35,7 +36,7 @@ export function createRefImagesPanel({ task, onRefsChanged, onRefRemoved }) {
       button('Upload images', () => fileInput.click())),
     h('p', { class: 'field-note' }, 'Order = image order sent to the model. Drag to reorder; drop or paste images here. Images over 10 MB or 8000 px are scaled down automatically.'),
     list, fileInput);
-  let dragId = null; // id of the ref being reordered
+  const drag = createReorderDragState(); // id of the ref being reordered
 
   el.addEventListener('dragover', (e) => {
     if (!dragHasFiles(e)) return;
@@ -124,36 +125,8 @@ export function createRefImagesPanel({ task, onRefsChanged, onRefRemoved }) {
         type: 'button', class: 'icon-btn ref-remove', 'aria-label': `Remove image ${index + 1}`,
         onClick: () => remove(ref, index),
       }, '×'));
-    li.addEventListener('dragstart', (e) => {
-      dragId = ref.id;
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/x-ref-id', ref.id);
-      li.classList.add('dragging');
-    });
-    li.addEventListener('dragend', () => {
-      dragId = null;
-      list.querySelectorAll('.ref-item').forEach((n) => n.classList.remove('dragging', 'drop-before', 'drop-after'));
-    });
-    li.addEventListener('dragover', (e) => {
-      if (!dragId || dragId === ref.id) return;
-      e.preventDefault();
-      const rect = li.getBoundingClientRect();
-      const after = e.clientX > rect.left + rect.width / 2;
-      li.classList.toggle('drop-after', after);
-      li.classList.toggle('drop-before', !after);
-    });
-    li.addEventListener('dragleave', () => li.classList.remove('drop-before', 'drop-after'));
-    li.addEventListener('drop', (e) => {
-      if (!dragId) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const after = li.classList.contains('drop-after');
-      const moving = dragId;
-      const ids = task.refs.map((r) => r.id).filter((id) => id !== moving);
-      const target = ids.indexOf(ref.id);
-      if (target < 0) return;
-      ids.splice(after ? target + 1 : target, 0, moving);
-      if (ids.join() !== task.refs.map((r) => r.id).join()) void applyOrder(ids);
+    bindReorderDrag(li, ref.id, {
+      list, drag, getIds: () => task.refs.map((r) => r.id), onReorder: (ids) => void applyOrder(ids),
     });
     return li;
   }

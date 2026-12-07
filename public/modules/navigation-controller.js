@@ -6,7 +6,7 @@ import { state, emit, memory, currentProject } from './app-state.js';
 import { api, enc, asArray, sortRefs } from './api-client.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { flushAutosave } from './task-autosave.js';
-import { promptText, confirmAction } from './modal-dialogs.js';
+import { promptText, promptNewTask, confirmAction } from './modal-dialogs.js';
 
 export async function loadCatalog() {
   const data = await api.get('/api/catalog');
@@ -31,7 +31,7 @@ function resetTaskState() {
 }
 
 /** Views that are not tied to a project; each is remembered and restored on reload. */
-export const STANDALONE_VIEWS = ['settings', 'history', 'image-translation', 'video-translation'];
+export const STANDALONE_VIEWS = ['settings', 'history', 'leaderboard', 'image-translation', 'video-translation'];
 
 /** Switch the main area to a standalone view (settings, history or a translation tool). */
 export async function openView(view) {
@@ -47,6 +47,7 @@ export async function openView(view) {
 
 export const openSettings = () => openView('settings');
 export const openHistory = () => openView('history');
+export const openLeaderboard = () => openView('leaderboard');
 export const openImageTranslation = () => openView('image-translation');
 export const openVideoTranslation = () => openView('video-translation');
 
@@ -89,6 +90,7 @@ export async function selectTask(taskId) {
     if (state.taskId !== taskId) return;
     task.refs = sortRefs(task.refs);
     task.models = Array.isArray(task.models) ? task.models : [];
+    task.kind = task.kind === 'video' ? 'video' : 'image'; // rows created before video tasks are images
     state.task = task;
   } catch (err) {
     reportError(err, 'Could not load task');
@@ -140,10 +142,10 @@ export async function deleteProject(projectId) {
 export async function createTask() {
   const project = currentProject();
   if (!project) return;
-  const name = await promptText({ title: 'New task', label: 'Task name', initial: `Task ${state.tasks.length + 1}`, confirmLabel: 'Create' });
-  if (!name) return;
+  const answer = await promptNewTask({ initial: `Task ${state.tasks.length + 1}` });
+  if (!answer) return;
   try {
-    const task = await api.post(`/api/projects/${enc(project.id)}/tasks`, { name });
+    const task = await api.post(`/api/projects/${enc(project.id)}/tasks`, { name: answer.name, kind: answer.kind });
     state.tasks.push(task);
     await selectTask(task.id);
   } catch (err) { reportError(err, 'Could not create task'); }

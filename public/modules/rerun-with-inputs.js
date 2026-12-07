@@ -1,24 +1,27 @@
 /**
  * "Re-run with these inputs": load a past run's stored inputs back into the editor
- * (prompt with chips, negative prompt, size, n, seed, prompt_extend, models and,
- * when all its refs still exist, their order). The user then presses Run.
+ * (prompt with chips, negative prompt, size + n or video params, seed, prompt_extend, models
+ * and, when all its refs still exist, their order). The user then presses Run.
  */
 import { emit, state } from './app-state.js';
 import { api, enc } from './api-client.js';
 import { queueTaskPatch, flushAutosave } from './task-autosave.js';
 import { showToast, reportError } from './toast-notifications.js';
+import { normalizeVideoParams } from './video-model-eligibility.js';
 
 export async function applyRunInputs(task, run) {
   const inputs = run.inputs ?? {};
+  const video = task.kind === 'video';
   const fields = {
     prompt: inputs.prompt ?? '',
     negativePrompt: inputs.negativePrompt ?? '',
-    size: inputs.size ?? task.size,
-    n: inputs.n ?? task.n,
     seed: inputs.seed ?? null,
     promptExtend: Boolean(inputs.promptExtend),
+    ...(video
+      ? { videoParams: normalizeVideoParams(inputs.videoParams ?? task.videoParams) }
+      : { size: inputs.size ?? task.size, n: inputs.n ?? task.n }),
   };
-  const known = new Set(state.catalog.models.map((m) => m.key));
+  const known = new Set((video ? state.videoCatalog : state.catalog).models.map((m) => m.key));
   const models = (run.results ?? []).map((r) => r.modelKey).filter((k) => known.has(k));
   if (models.length) fields.models = models;
 

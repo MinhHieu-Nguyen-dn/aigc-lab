@@ -1,5 +1,5 @@
 /**
- * Main-area views: Global settings (credentials, Aidge credentials, catalog) and the project view
+ * Main-area views: Global settings (credentials, Aidge credentials, image + video catalogs) and the project view
  * (header with credentials source badge, override panel, task tabs, task workspace).
  */
 import { h, button, emptyState, loadingState } from './dom-helpers.js';
@@ -7,12 +7,14 @@ import { state, currentProject } from './app-state.js';
 import { api, enc } from './api-client.js';
 import { createConnectionSettingsForm, readConnection } from './connection-settings-form.js';
 import { createCatalogEditor } from './catalog-editor.js';
+import { createVideoCatalogEditor } from './video-catalog-editor.js';
 import { createAidgeConnectionSettingsForm } from './aidge-connection-settings-form.js';
 import { renderTaskTabs } from './sidebar-and-task-tabs.js';
 import { mountTaskWorkspace } from './task-workspace.js';
 import { createProject, createTask, renameProject, deleteProject } from './navigation-controller.js';
 
 export function mountSettingsView(main) {
+  const videoCatalog = createVideoCatalogEditor();
   main.append(
     h('header', { class: 'project-header' }, h('h1', {}, 'Global settings')),
     h('section', { class: 'panel stack' },
@@ -25,8 +27,11 @@ export function mountSettingsView(main) {
       createAidgeConnectionSettingsForm()),
     h('section', { class: 'panel stack' },
       h('h3', { class: 'section-title' }, 'Model catalog'),
-      createCatalogEditor()));
-  return null;
+      createCatalogEditor()),
+    h('section', { class: 'panel stack' },
+      h('h3', { class: 'section-title' }, 'Video model catalog'),
+      videoCatalog.el));
+  return videoCatalog.dispose;
 }
 
 /** Project override panel stays open across re-renders of the same project. */

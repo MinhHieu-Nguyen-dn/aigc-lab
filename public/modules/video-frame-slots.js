@@ -1,0 +1,86 @@
+/**
+ * First frame / Last frame slots of a video task. Each slot holds at most one image uploaded
+ * with role "first_frame" / "last_frame" (the server replaces an existing one); remove deletes it.
+ * Filling a slot switches the detected mode to I2V / KF2V.
+ */
+import { h, clear, button } from './dom-helpers.js';
+import { api, enc } from './api-client.js';
+import { reportError } from './toast-notifications.js';
+import { dragHasFiles } from './ref-upload.js';
+import { uploadVideoRefFiles, mediaFilesFrom, FRAME_ACCEPT } from './video-ref-upload.js';
+import { openReferenceGallery } from './image-gallery-lightbox.js';
+import { frameRef } from './video-mode-detection.js';
+
+const SLOTS = [
+  { role: 'first_frame', title: 'First frame' },
+  { role: 'last_frame', title: 'Last frame' },
+];
+
+/** @param {{task: object, reloadRefs: () => Promise<void>, onRefsChanged: () => void}} opts */
+export function createVideoFrameSlots({ task, reloadRefs, onRefsChanged }) {
+  const el = h('div', { class: 'frame-slots' });
+  const busy = new Set();
+
+  async function upload(role, files) {
+    const file = files[0];
+    if (!file || busy.has(role)) return;
+    busy.add(role);
+    render();
+    try {
+      if (await uploadVideoRefFiles(task.id, [file], role)) await reloadRefs();
+    } finally {
+      busy.delete(role);
+      render();
+    }
+  }
+
+  async function remove(ref) {
+    try {
+      await api.del(`/api/tasks/${enc(task.id)}/refs/${enc(ref.id)}`);
+      task.refs = task.refs.filter((r) => r.id !== ref.id);
+      onRefsChanged();
+    } catch (err) { reportError(err, 'Could not remove the frame'); }
+  }
+
+  function renderSlot({ role, title }) {
+    const ref = frameRef(task.refs, role);
+    const input = h('input', {
+      type: 'file', accept: FRAME_ACCEPT, hidden: true,
+      onChange: (e) => { const files = [...e.target.files]; e.target.value = ''; void upload(role, files); },
+    });
+    const slot = h('section', { class: `frame-slot${ref ? ' filled' : ''}${busy.has(role) ? ' busy' : ''}`, 'aria-label': title },
+      h('span', { class: 'field-label' }, title),
+      ref
+        ? h('img', {
+          src: ref.url, alt: title, class: 'zoomable', title: 'Click to enlarge',
+          onClick: () => openReferenceGallery([ref], 0),
+        })
+        : h('span', { class: 'frame-empty muted small' }, busy.has(role) ? 'Uploading…' : 'Drop an image or'),
+      h('div', { class: 'row' },
+        button(ref ? 'Replace' : 'Upload', () => input.click(), { disabled: busy.has(role) }),
+        ref ? button('Remove', () => void remove(ref), { variant: 'ghost danger' }) : null),
+      input);
+    slot.addEventListener('dragover', (e) => {
+      if (!dragHasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      slot.classList.add('drop-active');
+    });
+    slot.addEventListener('dragleave', (e) => { if (!slot.contains(e.relatedTarget)) slot.classList.remove('drop-active'); });
+    slot.addEventListener('drop', (e) => {
+      slot.classList.remove('drop-active');
+      if (!dragHasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void upload(role, mediaFilesFrom(e.dataTransfer));
+    });
+    return slot;
+  }
+
+  function render() {
+    clear(el).append(...SLOTS.map(renderSlot));
+  }
+
+  render();
+  return { el, render };
+}

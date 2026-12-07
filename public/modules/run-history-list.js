@@ -4,6 +4,7 @@
 import { h, clear, statusBadge } from './dom-helpers.js';
 import { openReferenceGallery } from './image-gallery-lightbox.js';
 import { formatDateTime, formatBytes, truncate } from './format-helpers.js';
+import { renderRefThumb } from './ref-media-thumb.js';
 
 function countLabel(run) {
   const results = run.results ?? [];
@@ -41,9 +42,18 @@ export function renderRunHistory(listEl, runs, selectedId, onSelect) {
 export function renderRunInputs(run) {
   const inputs = run.inputs ?? {};
   const refs = Array.isArray(inputs.refs) ? inputs.refs : [];
+  const vp = inputs.videoParams;
+  const video = run.kind === 'video' || Boolean(vp);
   const rows = [
-    ['Size', inputs.size],
-    ['n', inputs.n],
+    ...(video
+      ? [
+        ['Mode', inputs.mode ? String(inputs.mode).toUpperCase() : '—'],
+        ['Resolution', vp?.resolution],
+        ['Duration', vp?.duration !== undefined ? `${vp.duration} s` : undefined],
+        ['Aspect ratio', vp?.aspectRatio],
+        ['Audio', vp ? (vp.audio ? 'on' : 'off') : undefined],
+      ]
+      : [['Size', inputs.size], ['n', inputs.n]]),
     ['Seed', inputs.seed ?? 'random'],
     ['Prompt extend', inputs.promptExtend ? 'on' : 'off'],
     ['Negative prompt', inputs.negativePrompt || '—'],
@@ -56,8 +66,10 @@ export function renderRunInputs(run) {
       h('dl', { class: 'metrics' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v ?? '—'))])),
       refs.length
         ? h('ol', { class: 'compiled-ref-order' }, refs.map((ref, i) => h('li', {},
-          ref.url ? h('img', { src: ref.url, alt: '', class: 'zoomable', title: 'Click to enlarge', onClick: () => openReferenceGallery(refs, i) }) : null,
-          h('span', {}, `#${i + 1} ${ref.filename ?? ref.id}`),
+          // Video runs mix media types, so their refs get plain thumbnails instead of the image gallery.
+          ref.url && video ? renderRefThumb(ref, { alt: '' }) : null,
+          ref.url && !video ? h('img', { src: ref.url, alt: '', class: 'zoomable', title: 'Click to enlarge', onClick: () => openReferenceGallery(refs, i) }) : null,
+          h('span', {}, `#${i + 1} ${ref.role && ref.role !== 'ref' ? `${ref.role.replace('_', ' ')} · ` : ''}${ref.filename ?? ref.id}`),
           ref.bytes ? h('small', { class: 'muted' }, ` ${formatBytes(ref.bytes)}`) : null)))
-        : h('p', { class: 'muted small' }, 'No reference images.')));
+        : h('p', { class: 'muted small' }, video ? 'No references.' : 'No reference images.')));
 }

@@ -1,11 +1,15 @@
 /**
- * Floating "@" picker listing reference images (thumbnail + "Image N").
+ * Floating "@" picker listing references (thumbnail + label such as "Image N" or "Video 1").
+ * Items: { id, n, label?, url, filename?, media? } — label defaults to "Image N".
  * Keyboard: ArrowUp/ArrowDown move, Enter/Tab select. Mouse: hover + click.
  * Escape is handled by the editor (it also suppresses re-opening for that "@").
  */
 import { h, clear } from './dom-helpers.js';
+import { renderRefThumb } from './ref-media-thumb.js';
 
-export function createMentionPicker({ onSelect }) {
+const DEFAULT_EMPTY = 'No matching reference images. Upload images first.';
+
+export function createMentionPicker({ onSelect, emptyText = DEFAULT_EMPTY }) {
   const el = h('ul', { class: 'mention-picker', role: 'listbox', 'aria-label': 'Reference images' });
   let items = [];
   let active = 0;
@@ -25,7 +29,7 @@ export function createMentionPicker({ onSelect }) {
   function render() {
     clear(el);
     if (!items.length) {
-      el.append(h('li', { class: 'mention-empty' }, 'No matching reference images. Upload images first.'));
+      el.append(h('li', { class: 'mention-empty' }, emptyText));
       return;
     }
     items.forEach((item, i) => el.append(h('li', {
@@ -35,8 +39,8 @@ export function createMentionPicker({ onSelect }) {
       onMousedown: (e) => { e.preventDefault(); onSelect(item); },
       onMousemove: () => { if (active !== i) setActive(i); },
     },
-    h('img', { src: item.url, alt: '' }),
-    h('span', { class: 'mention-label' }, `Image ${item.n}`),
+    renderRefThumb(item),
+    h('span', { class: 'mention-label' }, item.label ?? `Image ${item.n}`),
     h('small', { class: 'muted' }, item.filename ?? ''))));
     setActive(Math.min(active, items.length - 1));
   }

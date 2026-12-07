@@ -1,11 +1,11 @@
 /**
  * Central in-memory state, a tiny pub/sub bus, and persisted "last view" pointers.
  *
- * Events: 'projects' (sidebar), 'main' (re-render main area), 'catalog', 'runs'.
+ * Events: 'projects' (sidebar), 'main' (re-render main area), 'catalog', 'video-catalog', 'runs'.
  */
 
 export const state = {
-  view: 'project', // 'project' | 'settings' | 'history' | 'image-translation' | 'video-translation'
+  view: 'project', // 'project' | 'settings' | 'history' | 'leaderboard' | 'image-translation' | 'video-translation'
   projects: [],
   projectId: null,
   tasks: [],
@@ -14,6 +14,7 @@ export const state = {
   task: null, // full Task JSON of the open task; the editor mutates it in place
   taskLoading: false,
   catalog: { models: [], refTemplate: 'image {n}' },
+  videoCatalog: { models: [], loaded: false }, // GET /api/video-catalog, loaded on first use
   runs: [],
   runsTaskId: null,
   runsLoading: false,
