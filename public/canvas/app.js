@@ -1488,6 +1488,8 @@ async function startReplay(runId, opts = {}) {
       rec = await r.json();
     } catch (e) { toast(`${t('loadFail')}: ${e.message}`, 'bad'); return; }
   }
+  rec = wcSanitizeRecording(rec);
+  if (!rec) { toast(t('loadFail'), 'bad'); return; }
   $('#replayModal').hidden = true;
   const speed = opts.speed || $('#replaySpeed').value;
   if (opts.step != null) stepMode = opts.step;
@@ -1655,7 +1657,7 @@ function checkField(label, bind, value, refresh) {
   return `<label class="check"><input type="checkbox" data-bind="${bind}" ${value ? 'checked' : ''} ${refresh ? `data-refresh="${refresh}"` : ''}><span>${label}</span></label>`;
 }
 function rangeField(label, bind, value) {
-  return `<div class="field"><label>${label} · <span class="mono" data-show="${bind}">${Number(value).toFixed(1)}</span></label><input type="range" min="0" max="1.5" step="0.1" value="${value}" data-bind="${bind}" data-type="num"></div>`;
+  return `<div class="field"><label>${label} · <span class="mono" data-show="${bind}">${Number(value).toFixed(1)}</span></label><input type="range" min="0" max="1.5" step="0.1" value="${esc(value)}" data-bind="${bind}" data-type="num"></div>`;
 }
 function promptBlock(id, parts) {
   const body = parts.map(([k, v]) => `<div class="lbl">${esc(k)}</div><pre>${esc(v)}</pre>`).join('');
@@ -1685,10 +1687,10 @@ function taskStat(st) {
 }
 function elapsed(startedAt, finishedAt, active) {
   if (!startedAt) return '';
-  if (active) return `<span class="elapsed" data-since="${startedAt}" data-scale="${TIME_SCALE}">${fmtDur(Date.now() - startedAt)}</span>`;
+  if (active) return `<span class="elapsed" data-since="${esc(startedAt)}" data-scale="${TIME_SCALE}">${fmtDur(Date.now() - startedAt)}</span>`;
   return finishedAt ? `<span class="elapsed">${fmtDur(finishedAt - startedAt)}</span>` : '';
 }
-const ratioCss = () => S.brief.ratio.replace(':', '/');
+const ratioCss = () => { const r = String(S.brief.ratio); return /^\d{1,2}:\d{1,2}$/.test(r) ? r.replace(':', '/') : '9/16'; };
 function videoState(h, iconName = 'film') {
   if (isActive(h.status)) return `<div class="shimmer"></div><div class="state"><div class="spinner"></div>${taskStat(h.status)}${elapsed(h.startedAt, null, true)}</div>`;
   if (h.status === 'error') return `<div class="state" style="color:var(--err);font-size:10.5px">${esc(h.error || t('t_error'))}</div>`;
@@ -1703,7 +1705,7 @@ const RENDER = {};
 
 RENDER.brief = () => {
   const b = S.brief, f = fmtSpec(), locked = !!REPLAY;
-  const thumbs = b.images.map((im, i) => `<div class="ph"><img src="${im.dataUrl}" alt="" data-act="zoom" data-src="${i}">${locked ? '' : `<button class="x" data-act="rm-photo" data-i="${i}" title="remove">${icon('x', 12)}</button>`}</div>`).join('');
+  const thumbs = b.images.map((im, i) => `<div class="ph"><img src="${esc(im.dataUrl)}" alt="" data-act="zoom" data-src="${i}">${locked ? '' : `<button class="x" data-act="rm-photo" data-i="${i}" title="remove">${icon('x', 12)}</button>`}</div>`).join('');
   const add = b.images.length < 3 && !locked ? `<div class="ph add" data-act="pick-photo">${icon('upload', 20)}<span style="white-space:pre-line">${t('dropHint')}</span></div>` : '';
   const dis = locked ? 'disabled' : '';
   return `
@@ -1722,7 +1724,7 @@ RENDER.brief = () => {
 RENDER.concept = () => {
   const c = S.concept, b = S.brief, isLive = isRunning('concept');
   let h = `<div class="inputs"><div class="sec-title">${t('inputs')}</div>
-    <div class="thumbs">${b.images.map(im => `<img src="${im.dataUrl}" alt="">`).join('') || '<span class="note">' + t('notGenerated') + '</span>'}</div>
+    <div class="thumbs">${b.images.map(im => `<img src="${esc(im.dataUrl)}" alt="">`).join('') || '<span class="note">' + t('notGenerated') + '</span>'}</div>
     <div class="quote">${esc(b.direction) || t('notGenerated')}</div></div>`;
   h += cfgBlock('concept', modelSelect(t('model'), 'concept.model', 'llm', MODELS.vlm, c.model, 'concept') + rangeField(t('temperature'), 'concept.temperature', c.temperature));
   if (c.prompt) h += promptBlock('concept', [['system', c.prompt.system], ['user', c.prompt.user + (c.prompt.images ? `\n\n+ ${c.prompt.images} image(s) (base64)` : '')]]);
@@ -1736,7 +1738,7 @@ RENDER.concept = () => {
         ${d.target ? `<dt>${t('target')}</dt><dd>${esc(d.target)}</dd>` : ''}
         ${d.mood ? `<dt>${t('mood')}</dt><dd>${esc(d.mood)}</dd>` : ''}
         ${d.music ? `<dt>${t('music')}</dt><dd>${esc(d.music)}</dd>` : ''}
-        ${Array.isArray(d.palette) ? `<dt>${t('palette')}</dt><dd><div class="swatches">${d.palette.map(p => `<span style="background:${esc(p)}" title="${esc(p)}"></span>`).join('')}</div></dd>` : ''}
+        ${Array.isArray(d.palette) ? `<dt>${t('palette')}</dt><dd><div class="swatches">${d.palette.filter(p => /^#[0-9a-fA-F]{3,8}$/.test(p)).map(p => `<span style="background:${esc(p)}" title="${esc(p)}"></span>`).join('')}</div></dd>` : ''}
         ${d.product_description ? `<dt>${t('productAnalysis')}</dt><dd>${esc(d.product_description)}</dd>` : ''}
       </dl>
       <div class="sec-title">${t('assetPlan')}</div>
@@ -1754,7 +1756,7 @@ function assetCardInner(i) {
   if (it.status === 'done' && imgSrc(it)) media = `<img src="${esc(imgSrc(it))}" alt="" data-act="zoom-url" data-src="${esc(imgSrc(it))}">`;
   else if (isActive(it.status)) media = `<div class="shimmer"></div><div class="state"><div class="spinner"></div>${t('generating')} ${elapsed(it.startedAt, null, true)}</div>`;
   else if (it.status === 'error') media = `<div class="state" style="color:var(--err)">${esc(it.error || t('t_error'))}</div>`;
-  else media = `<div class="state">${useEdit ? `<img src="${S.brief.images[0].dataUrl}" style="width:56px;height:56px;border-radius:8px;object-fit:cover;opacity:.5" alt="">` : icon('image', 28)}${t('notGenerated')}</div>`;
+  else media = `<div class="state">${useEdit ? `<img src="${esc(S.brief.images[0].dataUrl)}" style="width:56px;height:56px;border-radius:8px;object-fit:cover;opacity:.5" alt="">` : icon('image', 28)}${t('notGenerated')}</div>`;
   const busy = isRunning('assets');
   return `<div class="amedia">${media}</div>
     <div class="ameta">
@@ -1783,7 +1785,7 @@ RENDER.story = () => {
   if (st.data && !isLive) {
     const busy = isRunning('video') || !!REPLAY;
     h += st.data.shots.map((s, i) => `<div class="shot">
-        <div class="shot-head"><span class="shot-no">#${s.id}</span><b>${esc(s.title)}</b><span class="elapsed">${t('sec', { n: s.duration })}</span></div>
+        <div class="shot-head"><span class="shot-no">#${esc(s.id)}</span><b>${esc(s.title)}</b><span class="elapsed">${t('sec', { n: s.duration })}</span></div>
         <div class="chips">${s.refs.map(assetChip).join('')}</div>
         <div class="field"><label>${t('videoPrompt')}</label><textarea rows="5" data-bind="story.data.shots.${i}.prompt" ${busy ? 'disabled' : ''}>${esc(s.prompt)}</textarea></div>
         <dl class="kv small">
@@ -1810,7 +1812,7 @@ function takeInner() {
   const media = tk.status === 'done' && src ? `<video src="${esc(src)}" controls playsinline preload="metadata"></video>` : videoState(tk);
   let acc = 0;
   const total = shots.reduce((a, s) => a + Number(s.duration), 0);
-  const bar = shots.length ? `<div class="shotbar">${shots.map(s => { const a = acc; acc += Number(s.duration); return `<div style="flex:${s.duration}" title="${esc(s.title)}"><b>#${s.id}</b><span>${a}–${acc}s</span></div>`; }).join('')}</div>` : '';
+  const bar = shots.length ? `<div class="shotbar">${shots.map(s => { const a = acc; acc += Number(s.duration); return `<div style="flex:${Number(s.duration) || 0}" title="${esc(s.title)}"><b>#${esc(s.id)}</b><span>${a}–${acc}s</span></div>`; }).join('')}</div>` : '';
   const canRetry = tk.status === 'error' && !isRunning('video') && canAct();
   return `<div class="vmedia" style="aspect-ratio:${ratioCss()}">${media}</div>
     <div class="take-side">
@@ -1837,7 +1839,7 @@ function shotCardInner(i) {
 function renderShot(i) { const el = $('#vcard-' + i); if (el) el.innerHTML = shotCardInner(i); else renderNode('video'); }
 RENDER.video = () => {
   const V = S.video, m = vmodel(V.model), shots = S.story.data?.shots || [];
-  let h = `<div class="inputs"><div class="sec-title">${t('inputs')}</div>${shots.length ? shots.map(s => `<div class="note"><b>#${s.id}</b> ${esc(s.title)} · ${s.refs.join(', ')} · ${t('sec', { n: s.duration })}</div>`).join('') : '<span class="note">' + t('notGenerated') + '</span>'}</div>`;
+  let h = `<div class="inputs"><div class="sec-title">${t('inputs')}</div>${shots.length ? shots.map(s => `<div class="note"><b>#${esc(s.id)}</b> ${esc(s.title)} · ${esc((s.refs || []).join(', '))} · ${t('sec', { n: s.duration })}</div>`).join('') : '<span class="note">' + t('notGenerated') + '</span>'}</div>`;
   h += cfgBlock('video',
     modelSelect(t('model'), 'video.model', 'video', Object.keys(VMODELS), V.model, 'video,brief,edit,final') +
     selField(t('mode'), 'video.mode', [['single', t('modeSingle') + (m.single ? '' : ` (${t('modeSingleNA')})`)], ['shots', t('modeShots')]], V.mode, 'video,brief,edit,final') +
@@ -1882,7 +1884,7 @@ function shotEditInner(i) {
   const after = units.length === 1 ? afterMedia(units[0][0]) : `<div class="state">${units.map(([u]) => taskStat(u.status)).join('')}</div>`;
   const busy = isRunning('edit') || !!REPLAY;
   const errIdx = units.find(([u]) => u.status === 'error')?.[1];
-  return `<div class="shot-head"><span class="shot-no">#${spec.id}</span><b>${esc(spec.title)}</b>${taskStat(st)}</div>
+  return `<div class="shot-head"><span class="shot-no">#${esc(spec.id)}</span><b>${esc(spec.title)}</b>${taskStat(st)}</div>
     <div class="ba">
       <div><div class="vmedia" style="aspect-ratio:${ratioCss()}">${before}</div><div class="cap">${t('before')}</div></div>
       <span class="arrow">${icon('arrow', 16)}</span>
@@ -1943,13 +1945,13 @@ RENDER.final = () => {
   const plan = F.result && F.clips?.length ? { clips: F.clips, joins: F.joins || [] } : (S.video.status === 'done' ? finalPlan() : { clips: [], joins: [] });
   if (plan.clips.length) {
     const joins = plan.joins;
-    h += `<div class="sec-title">${t('timeline')}</div><div class="timeline">${plan.clips.map((c, k) => `${k ? `<span class="join ${joins[k - 1] || ''}" title="${esc(joins[k - 1] || '')}">${joins[k - 1] === 'fade' ? '◆' : '│'}</span>` : ''}<div class="clip ${c.edited ? 'ed' : ''}" style="flex:${c.dur || 1}"><b>${esc(c.label)}</b><span>${c.edited ? t('edited') : t('original')} · ${t('sec', { n: c.dur })}</span></div>`).join('')}</div>`;
+    h += `<div class="sec-title">${t('timeline')}</div><div class="timeline">${plan.clips.map((c, k) => `${k ? `<span class="join ${esc(joins[k - 1] || '')}" title="${esc(joins[k - 1] || '')}">${joins[k - 1] === 'fade' ? '◆' : '│'}</span>` : ''}<div class="clip ${c.edited ? 'ed' : ''}" style="flex:${Number(c.dur) || 1}"><b>${esc(c.label)}</b><span>${c.edited ? t('edited') : t('original')} · ${t('sec', { n: c.dur })}</span></div>`).join('')}</div>`;
   }
   if (F.result) {
     const r = F.result, dur = parseFloat(r.duration);
     h += `<div class="final-player"><video src="${esc(mediaUrl(r.path, F.finishedAt))}" controls playsinline preload="metadata"></video></div>
       <dl class="kv small"><dt>${t('run')}</dt><dd class="mono">${esc(S.runId)}</dd>
-      <dt>${t('fileInfo')}</dt><dd class="mono">${r.width}×${r.height} · ${isNaN(dur) ? '' : dur.toFixed(1) + 's · '}${fmtBytes(r.bytes)}</dd>
+      <dt>${t('fileInfo')}</dt><dd class="mono">${esc(r.width)}×${esc(r.height)} · ${isNaN(dur) ? '' : dur.toFixed(1) + 's · '}${fmtBytes(r.bytes)}</dd>
       <dt>${t('savedAt')}</dt><dd class="mono" style="word-break:break-all">${esc(r.file)}</dd></dl>
       <a class="btn primary" href="${esc(outUrl(r.path))}" download>${icon('download', 15)} ${t('download')}</a>`;
   } else {
@@ -2259,7 +2261,7 @@ function setupEvents() {
         case 'focus': focusNode(id, true); break;
         case 'pick-photo': $('#photoInput').click(); break;
         case 'rm-photo': S.brief.images.splice(i, 1); save(); renderNode('brief'); renderNode('concept'); break;
-        case 'zoom': lightbox(`<img src="${S.brief.images[Number(a.dataset.src)].dataUrl}" alt="">`); break;
+        case 'zoom': lightbox(`<img src="${esc(S.brief.images[Number(a.dataset.src)].dataUrl)}" alt="">`); break;
         case 'zoom-url': lightbox(`<img src="${esc(a.dataset.src)}" alt="">`); break;
         case 'regen': execSafe('assets', { only: i }); break;
         case 'retry-shot': execSafe('video', { only: i }); break;
@@ -2368,8 +2370,8 @@ function renderDrawer() {
   body.innerHTML = calls.length ? calls.map((c, idx) => {
     const stCls = c.status == null ? 'pend' : (c.status >= 200 && c.status < 300 ? 'ok' : 'bad');
     const open = openIds.size ? openIds.has(c.id) : idx === 0;
-    return `<details class="call" data-id="${c.id}" ${open ? 'open' : ''}>
-      <summary><span class="m ${c.method}">${c.method}</span><span class="p" title="${esc(host + c.path)}">${esc(c.path)}</span><span class="st ${stCls}">${c.status ?? '…'}</span><span class="ms">${c.ms != null ? (c.ms / 1000).toFixed(1) + 's' : ''}</span></summary>
+    return `<details class="call" data-id="${esc(c.id)}" ${open ? 'open' : ''}>
+      <summary><span class="m ${esc(c.method)}">${esc(c.method)}</span><span class="p" title="${esc(host + c.path)}">${esc(c.path)}</span><span class="st ${stCls}">${esc(c.status ?? '…')}</span><span class="ms">${c.ms != null ? (c.ms / 1000).toFixed(1) + 's' : ''}</span></summary>
       <div class="lab">${esc(c.label)}${c.polls ? ' · ' + t('polls', { n: c.polls }) : ''} · ${new Date(c.at).toLocaleTimeString()}${c.path.startsWith('/local') ? '' : ' · ' + esc(host)}</div>
       <div class="call-body">${c.req ? `<div class="lbl">${t('request')}</div><pre>${hlJSON(c.req)}</pre>` : ''}<div class="lbl">${t('response')}</div><pre>${c.res ? hlJSON(c.res) : '…'}</pre></div>
     </details>`;
@@ -2440,7 +2442,8 @@ async function shareInit() {
   try {
     const r = await fetch(`/canvas/output/${encodeURIComponent(SHARE.run)}/run.json`, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    SHARE.rec = await r.json();
+    SHARE.rec = wcSanitizeRecording(await r.json());
+    if (!SHARE.rec) throw new Error('invalid recording');
     S = freshState(SHARE.rec); S.runId = SHARE.rec.runId;   // the brief as it was, every step still to come
     buildAll(); fitAll(true);
   } catch (e) { toast(`${t('loadFail')}: ${e.message}`, 'bad'); }
@@ -2453,6 +2456,8 @@ async function shareInit() {
 }
 // the finished canvas straight away: the recording is the state the run ended in
 function showFinished(rec) {
+  rec = wcSanitizeRecording(rec);
+  if (!rec) { toast(t('loadFail'), 'bad'); return; }
   if (REPLAY) exitReplay();
   REPLAY = { rec, speed: '', live: S, title: rec.concept?.data?.title || rec.brief?.product || rec.runId };
   S = JSON.parse(JSON.stringify(rec)); delete S.prices;
@@ -2477,7 +2482,8 @@ async function shareSwitchRun(runId) {
   try {
     const r = await fetch(`/canvas/output/${encodeURIComponent(runId)}/run.json`, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    rec = await r.json();
+    rec = wcSanitizeRecording(await r.json());
+    if (!rec) throw new Error('invalid recording');
   } catch (e) { toast(`${t('loadFail')}: ${e.message}`, 'bad'); return; }
   const beat = DK.on ? DK.i : 0;
   const view = SHARE.view || 'deck';
