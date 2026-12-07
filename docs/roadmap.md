@@ -78,4 +78,4 @@ Each provider is one folder implementing `ImageProvider`, one mock for tests and
 
 ## Non-goals
 
-Multi-user accounts, hosted deployment, video generation, and prompt libraries stay out of scope. The tool remains a single-user local app bound to loopback.
+Multi-user accounts, hosted deployment and prompt libraries stay out of scope. Video generation shipped as the Video Lab (Model Studio video models: Wan 3.0, HappyWan, PixVerse V6, Vidu) with async submit-and-poll jobs, a compare view and a leaderboard. The tool remains a single-user local app bound to loopback.

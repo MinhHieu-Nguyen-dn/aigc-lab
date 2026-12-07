@@ -17,6 +17,11 @@ Mọi thứ chạy trên máy bạn: server Bun chỉ lắng nghe `127.0.0.1`, m
 - **Ảnh tham chiếu có thứ tự** với `@` trong prompt, template chỉnh được (`image 1`, `image 2`, …) và bảng "View request" hiển thị đúng payload gửi đi.
 - **Catalog mô hình chỉnh được**: model id của API, giá mỗi ảnh, giới hạn ảnh tham chiếu, hỗ trợ negative prompt.
 - **History**: toàn bộ ảnh của mọi project, lọc theo project, task, model, prompt-extend và đánh giá; like/dislike (cũng bấm `l` / `k` trong trình xem); chuyển ảnh bằng phím mũi tên; tải một file ZIP chứa các ảnh đang lọc.
+- **Video Lab**: task video chạy cùng một đầu vào trên nhiều model video của Model Studio. Prompt có thể chứa các tham chiếu `@image`, `@video`, `@audio` theo thứ tự. Chế độ được chọn tự động: chỉ có text → text-to-video, có tham chiếu `@` → reference-to-video, có khung đầu → image-to-video, khung đầu + cuối → keyframes. Model không hỗ trợ chế độ hoặc tham số sẽ bị làm mờ kèm lý do, và hiển thị chi phí ước tính.
+  - Catalog mặc định (sửa được trong Global settings): Wan 3.0 Video / Video Prime, HappyWan Video / Video Prime (chưa phát hành), PixVerse V6, Vidu Q3 Mix / Ad / Drama và Vidu Q2 Pro Fast. PixVerse và Vidu cần được kích hoạt trong console Model Studio trước.
+  - Job chạy bất đồng bộ (submit rồi poll, tiếp tục sau khi khởi động lại); MP4 lưu trong `images/projects/…/runs/<runId>/` kèm latency, chi phí, request id và API request.
+- **So sánh kết quả** (ảnh và video): bảng thống kê (nhanh nhất, rẻ nhất được tô sáng), focus mode 2–4 kết quả phát đồng bộ, blind mode ẩn tên model, like/dislike.
+- **Leaderboard**: tỉ lệ like, tỉ lệ lỗi, latency và chi phí trung bình theo model, lọc theo tất cả, project hoặc task.
 - **Công cụ dịch** (nhóm **Tools** ở sidebar, dùng Alibaba Cloud Aidge):
   - **Image Translation** (Aidge ImageTranslationPro): đồng bộ, có so sánh trước/sau giữa ảnh gốc và ảnh đã dịch.
   - **Video Translation** (Aidge VideoTranslation): bất đồng bộ; server tự poll kết quả và tiếp tục poll sau khi khởi động lại.
