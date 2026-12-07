@@ -9,6 +9,7 @@ import { h, button } from './dom-helpers.js';
 import { renderRatingButtons } from './image-rating-buttons.js';
 import { recordRating } from './run-controller.js';
 import { createSyncedVideoControls } from './synced-video-controls.js';
+import { blindSafeError } from './compare-blind-mode.js';
 
 export const FOCUS_MIN = 2;
 export const FOCUS_MAX = 4;
@@ -47,7 +48,7 @@ export function createCompareFocusMode({ onExit, onRated }) {
     });
     return h('article', { class: 'focus-panel' },
       h('h4', {}, name),
-      media.length ? media : h('p', { class: 'muted' }, result.error || 'No output.'));
+      media.length ? media : h('p', { class: 'muted' }, blindSafeError(result, alias) || 'No output.'));
   }
 
   /**

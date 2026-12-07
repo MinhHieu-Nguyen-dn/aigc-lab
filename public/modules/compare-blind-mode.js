@@ -57,3 +57,15 @@ export function arrangeResults(run, blindOn = blind) {
   }
   return items.map((result, i) => ({ result, alias: `Model ${aliasLetter(i)}` }));
 }
+
+/**
+ * Error text safe to show under a blind alias. Server errors name the model ("<label> does not
+ * support …") and upstream messages can name the provider, so blind mode shows a generic line.
+ */
+export function blindSafeError(result, alias) {
+  if (!result?.error) return null;
+  if (!alias) return result.error;
+  return result.status === 'skipped'
+    ? 'Not sent to the API: this model does not support the current inputs (details hidden in blind mode).'
+    : 'Generation failed (details hidden in blind mode).';
+}

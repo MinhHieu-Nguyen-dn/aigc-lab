@@ -42,6 +42,14 @@ export function optionUnion(models, field, current) {
 }
 
 /**
+ * True when the model's request for this mode carries the aspect ratio. Mirrors the server's
+ * `usesAspectRatio`: non-Wan frame modes (i2v / kf2v) take the ratio from the first frame.
+ */
+export function usesAspectRatio(model, mode) {
+  return model.family === 'wan' || mode === 't2v' || mode === 'r2v';
+}
+
+/**
  * Reasons this model cannot run the inputs (empty array = eligible).
  * `mode` may be null when inputs conflict; that is reported by the editor, not per model.
  */
@@ -57,7 +65,7 @@ export function videoModelProblems(model, { mode, params, refs }) {
     problems.push(`Duration ${params.duration}s outside ${min ?? '?'}–${max ?? '?'}s`);
   }
   const ratios = Array.isArray(model.aspectRatios) ? model.aspectRatios : [];
-  if (ratios.length && !ratios.includes(params.aspectRatio)) {
+  if (ratios.length && !ratios.includes(params.aspectRatio) && (!mode || usesAspectRatio(model, mode))) {
     problems.push(`Aspect ratio ${params.aspectRatio} not supported`);
   }
   if (mode === 'r2v') {

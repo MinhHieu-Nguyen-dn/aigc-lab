@@ -4,8 +4,8 @@
  * latency, download time, request id, est. cost, mode, upstream task status / id, size,
  * duration, file size), omitted params, error and the collapsible API request.
  * While pending/running it shows an elapsed timer and the upstream task status.
- * Blind mode (`alias` set) shows the alias and hides the API model, timings, cost, usage and
- * the API request.
+ * Blind mode (`alias` set) shows the alias and hides the API model, timings, cost, usage, the
+ * API request, omitted params and error details (both can reveal the model or its family).
  */
 import { h, statusBadge } from './dom-helpers.js';
 import { formatMs, formatBytes, formatElapsed, toEpochMs } from './format-helpers.js';
@@ -14,6 +14,7 @@ import { renderRequestDetails } from './request-details.js';
 import { renderRatingButtons } from './image-rating-buttons.js';
 import { recordRating } from './run-controller.js';
 import { BLIND_HIDDEN_METRICS } from './result-card.js';
+import { blindSafeError } from './compare-blind-mode.js';
 import { usd } from './video-model-checklist.js';
 
 const ACTIVE_STATUSES = new Set(['pending', 'running']);
@@ -84,7 +85,8 @@ function renderRunning(result, run) {
 export function renderVideoResultCard(result, run, { alias = null, onRated } = {}) {
   const active = ACTIVE_STATUSES.has(result.status);
   const blind = Boolean(alias);
-  const omitted = result.omittedParams ?? [];
+  const omitted = blind ? [] : result.omittedParams ?? [];
+  const error = blindSafeError(result, alias);
   return h('article', { class: `result-card video-result-card result-${result.status}` },
     h('header', { class: 'result-card-head' },
       h('div', { class: 'result-title' },
@@ -92,7 +94,7 @@ export function renderVideoResultCard(result, run, { alias = null, onRated } = {
         blind ? null : h('code', { class: 'muted small' }, result.apiModel ?? '')),
       statusBadge(result.status)),
     active ? renderRunning(result, run) : null,
-    result.error ? h('p', { class: 'card-error', role: 'alert' }, result.error) : null,
+    error ? h('p', { class: 'card-error', role: 'alert' }, error) : null,
     renderVideos(result, run, { alias, onRated }),
     renderMetrics(result, blind),
     omitted.length ? h('p', { class: 'field-note' }, `Omitted params (not supported by this model): ${omitted.join(', ')}`) : null,
