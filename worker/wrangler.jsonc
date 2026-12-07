@@ -6,6 +6,8 @@
   "compatibility_date": "2026-12-03",
   // node:path is used by shared validation modules; no filesystem access exists in the Worker.
   "compatibility_flags": ["nodejs_compat"],
+  // workers.dev fallback route (the custom domain below is the primary URL).
+  "workers_dev": true,
   "assets": {
     "directory": "../public",
     "binding": "ASSETS",

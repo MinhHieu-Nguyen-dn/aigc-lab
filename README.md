@@ -88,6 +88,78 @@ Backend code is in `src/server/`, the frontend in `public/`. See [CONTRIBUTING.m
 
 This is a single-user local tool, not a hosted service. It only listens on loopback, rejects foreign `Host` and `Origin` headers, and masks API keys in every response. Keys are stored in plain text in `images/credentials.json` and `images/aidge-credentials.json` (readable only by you), so do not commit or share the `images/` folder, and do not expose the port to a network. To report a vulnerability see [SECURITY.md](SECURITY.md).
 
+## Deploy to Cloudflare
+
+A Cloudflare Workers port lives in [`worker/`](worker/) and runs on the **Workers Free plan**
+(no containers). It serves the same `public/` UI behind a password gate, keeps all state in
+**D1** and every file in **R2**, and reuses the pure server modules (payload builders, mode
+detection, validation, prompt compiler, cost math) from `src/server`.
+
+**Resources** (names used by [`worker/wrangler.jsonc`](worker/wrangler.jsonc)):
+
+| Resource | Name | Purpose |
+|---|---|---|
+| Worker | `aigc-lab` | gate + API + static assets + every-minute cron |
+| D1 database | `aigc-lab-db` | projects, tasks, refs, runs, ratings, settings, translation jobs |
+| R2 bucket | `aigc-lab-media` | `assets/` (72 h retention) and `demos/` (permanent) |
+| Custom domain | `aigc-lab.aisa-vnm-ali.hieunm.fyi` | TLS + DNS created by the Workers custom-domain route |
+
+**Secrets** (names only — values are never committed or printed):
+`ACCESS_PASSWORD`, `MODEL_STUDIO_ENDPOINT`, `MODEL_STUDIO_API_KEY`,
+`AIDGE_ENDPOINT`, `AIDGE_API_KEY`, `AIDGE_AUTH_MODE`.
+Set each with `npx wrangler secret put <NAME>` from `worker/`, or pipe the local Bun app's
+credential files without echoing values:
+
+```sh
+node worker/scripts/set-secrets.mjs [imagesDir]   # prints only "set <NAME>: ok"
+```
+
+On the Worker deployment the Settings page shows credentials as **server-managed**; no
+endpoint ever returns a key.
+
+**Deploy** (Wrangler 4.x, logged in):
+
+```sh
+cd worker
+npm install
+npx wrangler d1 create aigc-lab-db          # put the returned database_id in wrangler.jsonc
+npx wrangler r2 bucket create aigc-lab-media
+npx wrangler r2 bucket lifecycle add aigc-lab-media expire-assets-72h assets/ --expire-days 3 --abort-multipart-days 1
+npx wrangler d1 migrations apply aigc-lab-db --remote
+# set the secrets listed above, then:
+npx wrangler deploy
+node scripts/seed-demos.mjs                 # uploads recorded canvas runs to r2://aigc-lab-media/demos/
+```
+
+Local Worker development: `npm run dev` (uses `worker/.dev.vars`, gitignored);
+runtime tests: `npm test` (vitest + workerd, upstreams mocked — no paid calls);
+typecheck: `npm run typecheck`. The Bun app is unchanged: `bun test` and
+`bun run typecheck` stay green at the repo root.
+
+**Retention (72 h).** An R2 lifecycle rule deletes everything under `assets/` — uploaded
+references, generated images/videos, translation outputs and canvas run files — **3 days**
+after creation. Seeded demos under `demos/` never expire. D1 rows survive their files: the
+UI then shows a clean "expired" placeholder (an SVG for images, a note for videos) instead
+of breaking.
+
+**Limitations on Workers Free**
+
+- **No ffmpeg.** The canvas split/merge steps are disabled (`/canvas/local/status` reports
+  `ffmpegUnavailable`, the UI shows a note, the endpoints answer 501). Recorded demos still
+  play; live runs stop at individual shot clips.
+- **Run driving.** No long-lived background pollers: the browser drives one model per
+  `POST /api/runs/:rid/step` while a task is open (`/api/capabilities` → `runDriver: "client"`),
+  and a **1-minute cron** plus poll-on-read advance runs when the tab is closed. Video task
+  status therefore updates at up to ~1-minute granularity without an open tab.
+- **No server-side image resizing** (sharp does not run on Workers). Reference images must
+  already fit Model Studio's input limits (≤ 7 MB, ≤ 8000 px per side, ≤ 10:1 aspect);
+  oversized uploads are refused with an actionable message.
+- **Free-plan budgets:** 10 ms CPU per request (I/O wait is free), 50 external + 1000
+  Cloudflare-internal subrequests per invocation, 100 MB request bodies, 128 MB memory.
+  Video references close to the 100 MB upload cap can fail during multipart parsing; large
+  downloads stream into R2 with a known length or a multipart fallback.
+- Translation jobs use the same step + cron pattern; Aidge inputs must be public URLs.
+
 ## Roadmap
 
 The next goal is to support more providers behind a single interface, so any task can compare models across vendors.
