@@ -1,12 +1,14 @@
 /**
  * Navigation + CRUD controller for projects, tasks and the settings view.
- * Mutates app state and emits 'projects' / 'main' so views re-render.
+ * Mutates app state, emits 'projects' / 'main' so views re-render, and mirrors the view into
+ * the URL. Navigation functions take `history`: 'push' (default), 'replace' or 'none'.
  */
 import { state, emit, memory, currentProject } from './app-state.js';
 import { api, enc, asArray, sortRefs } from './api-client.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { flushAutosave } from './task-autosave.js';
 import { promptText, promptNewTask, confirmAction } from './modal-dialogs.js';
+import { syncUrl } from './url-routes.js';
 
 export async function loadCatalog() {
   const data = await api.get('/api/catalog');
@@ -34,11 +36,12 @@ function resetTaskState() {
 export const STANDALONE_VIEWS = ['settings', 'history', 'leaderboard', 'image-translation', 'video-translation'];
 
 /** Switch the main area to a standalone view (settings, history or a translation tool). */
-export async function openView(view) {
+export async function openView(view, { history = 'push' } = {}) {
   await flushAutosave();
   const changed = state.view !== view;
   state.view = view;
   memory.setLastView({ view, projectId: state.projectId });
+  syncUrl(history);
   emit('projects');
   emit('main');
   // A new view starts at the top instead of inheriting the previous view's scroll offset.
@@ -51,8 +54,8 @@ export const openLeaderboard = () => openView('leaderboard');
 export const openImageTranslation = () => openView('image-translation');
 export const openVideoTranslation = () => openView('video-translation');
 
-/** Open a project and restore its last open task (or the first one). */
-export async function selectProject(projectId) {
+/** Open a project and show `taskId` if it belongs to it, else its last open (or first) task. */
+export async function selectProject(projectId, { taskId = null, runId = null, history = 'push' } = {}) {
   await flushAutosave();
   state.view = 'project';
   state.projectId = projectId;
@@ -60,6 +63,7 @@ export async function selectProject(projectId) {
   state.tasksLoading = true;
   resetTaskState();
   memory.setLastView({ view: 'project', projectId });
+  syncUrl(history);
   emit('projects');
   emit('main');
   try {
@@ -71,19 +75,24 @@ export async function selectProject(projectId) {
   } finally {
     state.tasksLoading = false;
   }
+  // The user may have navigated elsewhere while the task list was loading.
+  if (state.view !== 'project' || state.projectId !== projectId) return;
+  const requested = state.tasks.find((t) => t.id === taskId);
   const remembered = memory.getLastTask(projectId);
-  const target = state.tasks.find((t) => t.id === remembered) ?? state.tasks[0];
-  if (target) await selectTask(target.id);
+  const target = requested ?? state.tasks.find((t) => t.id === remembered) ?? state.tasks[0];
+  // The automatic task pick refines the project URL instead of adding another Back entry.
+  if (target) await selectTask(target.id, { runId: requested ? runId : null, history: history === 'none' ? 'none' : 'replace' });
   else emit('main');
 }
 
-/** Load a task fully (with refs) and show it in the editor. */
-export async function selectTask(taskId) {
+/** Load a task fully (with refs) and show it in the editor; `runId` preselects one of its runs. */
+export async function selectTask(taskId, { runId = null, history = 'push' } = {}) {
   await flushAutosave();
   resetTaskState();
   state.taskId = taskId;
   state.taskLoading = true;
   memory.setLastTask(state.projectId, taskId);
+  syncUrl(history, runId);
   emit('main');
   try {
     const task = await api.get(`/api/tasks/${enc(taskId)}`);
@@ -97,7 +106,11 @@ export async function selectTask(taskId) {
   } finally {
     if (state.taskId === taskId) state.taskLoading = false;
   }
-  if (state.taskId === taskId) emit('main');
+  if (state.taskId !== taskId) return;
+  emit('main');
+  // Mounting the workspace clears the run selection and starts loading runs; selecting the
+  // requested run now lets that load keep it (an unknown run falls back to the newest one).
+  if (runId && state.task) state.selectedRunId = runId;
 }
 
 export async function createProject() {
@@ -134,8 +147,8 @@ export async function deleteProject(projectId) {
     await api.del(`/api/projects/${enc(projectId)}`);
     state.projects = state.projects.filter((p) => p.id !== projectId);
     showToast('Project deleted', 'success');
-    if (state.projects[0]) await selectProject(state.projects[0].id);
-    else { state.projectId = null; state.tasks = []; resetTaskState(); emit('projects'); emit('main'); }
+    if (state.projects[0]) await selectProject(state.projects[0].id, { history: 'replace' });
+    else { state.projectId = null; state.tasks = []; resetTaskState(); syncUrl('replace'); emit('projects'); emit('main'); }
   } catch (err) { reportError(err, 'Could not delete project'); }
 }
 
@@ -178,7 +191,7 @@ export async function deleteTask(taskId) {
     state.tasks = state.tasks.filter((t) => t.id !== taskId);
     showToast('Task deleted', 'success');
     const next = state.tasks[Math.min(index, state.tasks.length - 1)];
-    if (next) await selectTask(next.id);
-    else { resetTaskState(); emit('main'); }
+    if (next) await selectTask(next.id, { history: 'replace' });
+    else { resetTaskState(); syncUrl('replace'); emit('main'); }
   } catch (err) { reportError(err, 'Could not delete task'); }
 }

@@ -1,8 +1,9 @@
 /**
  * Image Model Lab frontend entry point: wires the sidebar, main-area router and
- * global drag/drop guards, then loads the catalog + projects and restores the last view.
+ * global drag/drop guards, then loads the catalog + projects and opens the view named by the URL
+ * (path-based routes, see url-routes.js), falling back to the last remembered view.
  */
-import { state, on, memory } from './modules/app-state.js';
+import { state, on } from './modules/app-state.js';
 import { clear } from './modules/dom-helpers.js';
 import { reportError } from './modules/toast-notifications.js';
 import { flushAutosave } from './modules/task-autosave.js';
@@ -12,9 +13,8 @@ import { mountHistoryView } from './modules/history-view.js';
 import { mountLeaderboardView } from './modules/leaderboard-view.js';
 import { mountImageTranslationView } from './modules/image-translation-view.js';
 import { mountVideoTranslationView } from './modules/video-translation-view.js';
-import {
-  loadCatalog, loadProjects, selectProject, openView, createProject, STANDALONE_VIEWS,
-} from './modules/navigation-controller.js';
+import { loadCatalog, loadProjects, openView, createProject } from './modules/navigation-controller.js';
+import { applyLocation, startUrlRouting } from './modules/url-route-restore.js';
 
 const projectList = document.getElementById('project-list');
 const main = document.getElementById('main');
@@ -69,13 +69,8 @@ async function boot() {
   results.forEach((r, i) => {
     if (r.status === 'rejected') reportError(r.reason, i === 0 ? 'Could not load model catalog' : 'Could not load projects');
   });
-  const last = memory.getLastView();
-  const remembered = state.projects.find((p) => p.id === last?.projectId);
-  if (remembered) state.projectId = remembered.id;
-  if (STANDALONE_VIEWS.includes(last?.view)) await openView(last.view);
-  else if (remembered) await selectProject(remembered.id);
-  else if (state.projects[0]) await selectProject(state.projects[0].id);
-  else renderMain();
+  startUrlRouting();
+  await applyLocation();
 }
 
 void boot();

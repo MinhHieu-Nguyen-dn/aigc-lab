@@ -15,6 +15,7 @@ import { renderRunHistory, renderRunInputs } from './run-history-list.js';
 import { isBlind, setBlind, arrangeResults } from './compare-blind-mode.js';
 import { createCompareStatsTable } from './compare-stats-table.js';
 import { createCompareFocusMode, FOCUS_MIN, FOCUS_MAX } from './compare-focus-mode.js';
+import { syncUrl } from './url-routes.js';
 
 // One shared ticker updates every running card's elapsed timer.
 setInterval(() => {
@@ -51,6 +52,7 @@ export function createRunResultsView({ onRerun }) {
 
   function selectRun(runId) {
     state.selectedRunId = runId;
+    syncUrl('replace', runId);
     render();
   }
 
