@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { AppContext } from "./app-context.ts";
 import type { CatalogModel } from "./catalog-store.ts";
 import { newId } from "./db.ts";
-import { HttpError, isRecord } from "./http-utils.ts";
+import { HttpError, isRecord, originOf } from "./http-utils.ts";
 import { isHighRes } from "./generation-params-validation.ts";
 import { extForFormat, readImageInfo } from "./image-meta.ts";
 import { callGeneration, describeGenerationRequest, downloadImage } from "./model-client.ts";
@@ -20,6 +20,8 @@ import { getRun, insertRun, markRunDone, runExists, saveResult, type ModelResult
 import { compileTask } from "./task-compile-service.ts";
 import { buildBody } from "./upstream-payload-builder.ts";
 import type { RunInputs } from "./run-store.ts";
+import { getTask } from "./project-task-store.ts";
+import { startVideoRun } from "./video-runner.ts";
 
 interface RunJob {
   ctx: AppContext;
@@ -30,7 +32,9 @@ interface RunJob {
   images: string[];
 }
 
+/** Video tasks run asynchronously (submit + poll); image tasks keep the synchronous path below. */
 export function startRun(ctx: AppContext, tid: string, requestedModels?: unknown): RunJson {
+  if (getTask(ctx, tid).kind === "video") return startVideoRun(ctx, tid, requestedModels);
   const compiled = compileTask(ctx, tid, requestedModels);
   const auth = resolveEffective(loadAuth(ctx.imagesDir), compiled.task.projectId);
   if (!auth || !auth.apiKey) throw new HttpError(400, "No API key configured; set credentials before running");
@@ -101,15 +105,7 @@ async function saveImage(job: RunJob, model: CatalogModel, url: string, i: numbe
   return { url: fileUrl(job.ctx.imagesDir, abs), width: info.width, height: info.height, bytes: bytes.byteLength, origin: originOf(url) };
 }
 
-/** Provider image location without the query string, which carries the signed access credentials. */
-export function originOf(url: string): string | undefined {
-  try {
-    const u = new URL(url);
-    return `${u.protocol}//${u.host}${u.pathname}`;
-  } catch {
-    return undefined;
-  }
-}
+export { originOf };
 
 /** 2K output uses the model's 2K price when it has one. */
 function priceFor(model: CatalogModel, size: string): number {

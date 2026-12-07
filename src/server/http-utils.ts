@@ -59,3 +59,13 @@ export function requireName(body: Record<string, unknown>, field = "name"): stri
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
+
+/** Provider file location without the query string, which carries the signed access credentials. */
+export function originOf(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname}`;
+  } catch {
+    return undefined;
+  }
+}

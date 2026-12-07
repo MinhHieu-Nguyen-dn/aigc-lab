@@ -59,7 +59,24 @@ export function openDatabase(imagesDir: string): Database {
   const db = new Database(join(imagesDir, "studio.db"), { create: true, strict: true });
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec(SCHEMA);
+  addMissingColumns(db);
   return db;
+}
+
+/** Columns added after the first release; each is additive with a default so existing rows keep working. */
+const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
+  { table: "tasks", column: "kind", definition: "TEXT NOT NULL DEFAULT 'image'" },
+  { table: "tasks", column: "video_params", definition: "TEXT NOT NULL DEFAULT '{}'" },
+  { table: "refs", column: "media", definition: "TEXT NOT NULL DEFAULT 'image'" },
+  { table: "refs", column: "role", definition: "TEXT NOT NULL DEFAULT 'ref'" },
+];
+
+/** Idempotent migration: adds each missing column (guarded by PRAGMA table_info), never touching data. */
+function addMissingColumns(db: Database): void {
+  for (const { table, column, definition } of ADDED_COLUMNS) {
+    const existing = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+    if (!existing.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
 }
 
 /** Short url-safe id with a type prefix, e.g. `p_1a2b3c4d5e6f`. */

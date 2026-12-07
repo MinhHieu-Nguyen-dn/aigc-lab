@@ -4,6 +4,7 @@
  * The API key is only placed in the Authorization header; it is never logged or echoed.
  */
 import type { UpstreamBody } from "./upstream-payload-builder.ts";
+import type { VideoUpstreamBody } from "./video-payload-builder.ts";
 
 export const GENERATION_TIMEOUT_MS = 300_000;
 export const PROBE_TIMEOUT_MS = 15_000;
@@ -54,10 +55,10 @@ export interface RecordedRequest {
   method: "POST";
   url: string;
   headers: Record<string, string>;
-  body: UpstreamBody;
+  body: UpstreamBody | VideoUpstreamBody;
 }
 
-export function describeGenerationRequest(endpoint: string, body: UpstreamBody): RecordedRequest {
+export function describeGenerationRequest(endpoint: string, body: UpstreamBody | VideoUpstreamBody): RecordedRequest {
   return { method: "POST", url: endpoint, headers: generationHeaders("Bearer <API key hidden>"), body };
 }
 

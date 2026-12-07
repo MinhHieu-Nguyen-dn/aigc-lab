@@ -2,7 +2,7 @@
 import { json, readJsonObject, requireName } from "../http-utils.ts";
 import type { Router } from "../router.ts";
 import {
-  createProject, createTask, deleteProject, deleteTask, getTask, listProjects, listTasks, renameProject, updateTask,
+  createProject, createTask, deleteProject, deleteTask, getTask, listProjects, listTasks, parseTaskKind, renameProject, updateTask,
 } from "../project-task-store.ts";
 
 export function registerProjectTaskRoutes(router: Router): void {
@@ -15,7 +15,10 @@ export function registerProjectTaskRoutes(router: Router): void {
       return json({ ok: true });
     })
     .add("GET", "/api/projects/:pid/tasks", (_req, p, ctx) => json(listTasks(ctx, p.pid)))
-    .add("POST", "/api/projects/:pid/tasks", async (req, p, ctx) => json(createTask(ctx, p.pid, requireName(await readJsonObject(req))), 201))
+    .add("POST", "/api/projects/:pid/tasks", async (req, p, ctx) => {
+      const body = await readJsonObject(req);
+      return json(createTask(ctx, p.pid, requireName(body), parseTaskKind(body.kind)), 201);
+    })
     .add("GET", "/api/tasks/:tid", (_req, p, ctx) => json(getTask(ctx, p.tid)))
     .add("PATCH", "/api/tasks/:tid", async (req, p, ctx) => json(updateTask(ctx, p.tid, await readJsonObject(req))))
     .add("DELETE", "/api/tasks/:tid", (_req, p, ctx) => {

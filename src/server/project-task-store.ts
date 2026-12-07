@@ -11,6 +11,9 @@ import { deleteProjectAuth } from "./model-studio-auth-store.ts";
 import { getCatalog } from "./catalog-store.ts";
 import { listRefs, type RefJson } from "./ref-store.ts";
 import { validateModelKeys, validateN, validateSeed, validateSize } from "./generation-params-validation.ts";
+import type { TaskKind } from "./ref-media-validation.ts";
+import { getVideoCatalog } from "./video-catalog-store.ts";
+import { mergeVideoParams, parseStoredVideoParams, type VideoParams } from "./video-params-validation.ts";
 
 export interface ProjectJson {
   id: string;
@@ -23,6 +26,10 @@ export interface TaskJson {
   id: string;
   projectId: string;
   name: string;
+  /** Fixed at creation; video tasks select video catalog models and ignore `size`/`n`. */
+  kind: TaskKind;
+  /** Always present; only used by video tasks. */
+  videoParams: VideoParams;
   prompt: string;
   negativePrompt: string;
   size: string;
@@ -39,6 +46,7 @@ interface ProjectRow { id: string; name: string; created_at: string; updated_at:
 interface TaskRow {
   id: string; project_id: string; name: string; prompt: string; negative_prompt: string; size: string;
   n: number; seed: number | null; prompt_extend: number; models: string; created_at: string; updated_at: string;
+  kind: string; video_params: string;
 }
 
 const toProject = (r: ProjectRow): ProjectJson => ({ id: r.id, name: r.name, createdAt: r.created_at, updatedAt: r.updated_at });
@@ -90,7 +98,8 @@ function toTask(ctx: AppContext, r: TaskRow): TaskJson {
     models = [];
   }
   return {
-    id: r.id, projectId: r.project_id, name: r.name, prompt: r.prompt, negativePrompt: r.negative_prompt,
+    id: r.id, projectId: r.project_id, name: r.name, kind: r.kind === "video" ? "video" : "image",
+    videoParams: parseStoredVideoParams(r.video_params), prompt: r.prompt, negativePrompt: r.negative_prompt,
     size: r.size, n: r.n, seed: r.seed, promptExtend: !!r.prompt_extend, models,
     refs: listRefs(ctx, r.project_id, r.id), createdAt: r.created_at, updatedAt: r.updated_at,
   };
@@ -110,20 +119,32 @@ export function getTask(ctx: AppContext, tid: string): TaskJson {
   return toTask(ctx, row);
 }
 
-export function createTask(ctx: AppContext, pid: string, name: string): TaskJson {
+export function parseTaskKind(value: unknown): TaskKind {
+  if (value === undefined || value === null || value === "image") return "image";
+  if (value === "video") return "video";
+  throw new HttpError(400, "'kind' must be \"image\" or \"video\"");
+}
+
+/** Model keys a task of this kind may select (image or video catalog). */
+export function catalogKeysFor(ctx: AppContext, kind: TaskKind): string[] {
+  return (kind === "video" ? getVideoCatalog(ctx.db).models : getCatalog(ctx.db).models).map((m) => m.key);
+}
+
+export function createTask(ctx: AppContext, pid: string, name: string, kind: TaskKind = "image"): TaskJson {
   getProject(ctx, pid);
   const id = newId("t");
   const now = nowIso();
-  const defaultModels = JSON.stringify(getCatalog(ctx.db).models.slice(0, 1).map((m) => m.key));
+  const defaultModels = JSON.stringify(catalogKeysFor(ctx, kind).slice(0, 1));
   ctx.db
-    .query("INSERT INTO tasks (id, project_id, name, models, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(id, pid, name, defaultModels, now, now);
+    .query("INSERT INTO tasks (id, project_id, name, models, created_at, updated_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(id, pid, name, defaultModels, now, now, kind);
   return getTask(ctx, id);
 }
 
 /** Partial update; every provided field is validated before anything is written. */
 export function updateTask(ctx: AppContext, tid: string, body: Record<string, unknown>): TaskJson {
-  getTask(ctx, tid);
+  const task = getTask(ctx, tid);
+  if ("kind" in body && body.kind !== task.kind) throw new HttpError(400, "'kind' cannot be changed after the task is created");
   const sets: string[] = [];
   const values: (string | number | null)[] = [];
   const add = (col: string, val: string | number | null) => {
@@ -149,10 +170,8 @@ export function updateTask(ctx: AppContext, tid: string, body: Record<string, un
     if (typeof body.promptExtend !== "boolean") throw new HttpError(400, "'promptExtend' must be boolean");
     add("prompt_extend", body.promptExtend ? 1 : 0);
   }
-  if ("models" in body) {
-    const keys = getCatalog(ctx.db).models.map((m) => m.key);
-    add("models", JSON.stringify(validateModelKeys(body.models, keys, true)));
-  }
+  if ("models" in body) add("models", JSON.stringify(validateModelKeys(body.models, catalogKeysFor(ctx, task.kind), true)));
+  if ("videoParams" in body) add("video_params", JSON.stringify(mergeVideoParams(task.videoParams, body.videoParams)));
   if (sets.length) {
     add("updated_at", nowIso());
     ctx.db.query(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`).run(...values, tid);

@@ -1,6 +1,7 @@
 /**
  * Runs and per-model results persistence. Each ModelResult is its own row so
  * parallel model completions write independently; GET assembles the Run JSON.
+ * Video results carry `videos` (images stays []) plus the upstream async task id and status.
  */
 import type { AppContext } from "./app-context.ts";
 import { nowIso } from "./db.ts";
@@ -9,6 +10,9 @@ import { ratingsForRun } from "./image-rating-store.ts";
 import type { RefJson } from "./ref-store.ts";
 import type { RecordedRequest } from "./model-client.ts";
 import type { UpstreamBody } from "./upstream-payload-builder.ts";
+import type { VideoMode } from "./video-catalog-store.ts";
+import type { VideoUpstreamBody } from "./video-payload-builder.ts";
+import type { VideoParams } from "./video-params-validation.ts";
 
 export type ResultStatus = "pending" | "running" | "ok" | "error" | "skipped";
 
@@ -18,6 +22,18 @@ export interface ResultImage {
   height: number;
   bytes: number;
   /** Where the provider hosted the image: scheme, host and path without the signed query string. */
+  origin?: string;
+  /** Merged in from the ratings table when a run is read; never stored in the result JSON. */
+  rating?: "like" | "dislike";
+}
+
+export interface ResultVideo {
+  url: string;
+  bytes: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  /** Provider location without the signed query string. */
   origin?: string;
   /** Merged in from the ratings table when a run is read; never stored in the result JSON. */
   rating?: "like" | "dislike";
@@ -41,9 +57,18 @@ export interface ModelResult {
   usage?: unknown;
   estCost?: number;
   omittedParams: string[];
-  payload: UpstreamBody | null;
+  payload: UpstreamBody | VideoUpstreamBody | null;
   /** Full API request as sent (API key hidden, reference images abbreviated). Absent for results stored before it was recorded and for skipped models. */
   request?: RecordedRequest;
+  /** Video results only. */
+  mode?: VideoMode;
+  upstreamTaskId?: string;
+  /** Last upstream task status: PENDING, RUNNING, SUCCEEDED, FAILED, CANCELED, UNKNOWN. */
+  taskStatus?: string;
+  /** When the create call was sent (ISO); `latencyMs` runs from here to the terminal status. */
+  submittedAt?: string;
+  submitLatencyMs?: number;
+  videos?: ResultVideo[];
 }
 
 export interface RunInputs {
@@ -55,6 +80,9 @@ export interface RunInputs {
   seed: number | null;
   promptExtend: boolean;
   refs: RefJson[];
+  /** Video runs only. */
+  videoParams?: VideoParams;
+  mode?: VideoMode;
 }
 
 export interface RunJson {
@@ -62,6 +90,7 @@ export interface RunJson {
   taskId: string;
   createdAt: string;
   status: "running" | "done";
+  kind: "image" | "video";
   inputs: RunInputs;
   results: ModelResult[];
 }
@@ -79,7 +108,8 @@ export function insertRun(ctx: AppContext, id: string, taskId: string, inputs: R
 /** Silently ignores runs deleted meanwhile (task deleted during a run). */
 export function saveResult(ctx: AppContext, runId: string, result: ModelResult): void {
   // Ratings live in image_ratings; a rating merged in by assemble() must never be persisted here.
-  const stored = { ...result, images: result.images.map(({ rating: _rating, ...image }) => image) };
+  const stored: ModelResult = { ...result, images: result.images.map(({ rating: _rating, ...image }) => image) };
+  if (result.videos) stored.videos = result.videos.map(({ rating: _rating, ...video }) => video);
   ctx.db.query("UPDATE run_results SET data = ? WHERE run_id = ? AND model_key = ?").run(JSON.stringify(stored), runId, result.modelKey);
 }
 
@@ -99,12 +129,14 @@ function assemble(ctx: AppContext, row: RunRow): RunJson {
     .map((r) => JSON.parse(r.data) as ModelResult);
   const ratings = ratingsForRun(ctx, row.id);
   for (const result of results) {
-    result.images.forEach((image, i) => {
-      const rating = ratings.get(`${result.modelKey}#${i}`);
-      if (rating) image.rating = rating;
-    });
+    // Image and video results share the rating index space; a result only ever has one of the two.
+    for (const item of [...result.images, ...(result.videos ?? [])].entries()) {
+      const rating = ratings.get(`${result.modelKey}#${item[0]}`);
+      if (rating) item[1].rating = rating;
+    }
   }
-  return { id: row.id, taskId: row.task_id, createdAt: row.created_at, status: row.status, inputs: JSON.parse(row.inputs) as RunInputs, results };
+  const inputs = JSON.parse(row.inputs) as RunInputs;
+  return { id: row.id, taskId: row.task_id, createdAt: row.created_at, status: row.status, kind: inputs.mode ? "video" : "image", inputs, results };
 }
 
 export function getRun(ctx: AppContext, runId: string): RunJson {
@@ -120,18 +152,52 @@ export function listRuns(ctx: AppContext, taskId: string): RunJson[] {
     .map((row) => assemble(ctx, row));
 }
 
+export interface ResumableVideoResult {
+  runId: string;
+  modelKey: string;
+}
+
 /**
- * On startup, runs left "running" by a previous process can never finish:
- * mark unfinished model results as errors and close the run.
+ * On startup, runs left "running" by a previous process: video results already submitted upstream
+ * (running with an async task id) keep running and are returned so their polling resumes; every other
+ * unfinished result is marked as an interrupted error, and runs with nothing left to resume are closed.
  */
-export function recoverInterruptedRuns(ctx: AppContext): void {
+export function recoverInterruptedRuns(ctx: AppContext): ResumableVideoResult[] {
+  const resumable: ResumableVideoResult[] = [];
   const rows = ctx.db.query<RunRow, []>("SELECT * FROM runs WHERE status = 'running'").all();
   for (const row of rows) {
+    let resumes = false;
     for (const result of assemble(ctx, row).results) {
-      if (result.status === "pending" || result.status === "running") {
+      if (result.status === "running" && result.upstreamTaskId) {
+        resumable.push({ runId: row.id, modelKey: result.modelKey });
+        resumes = true;
+      } else if (result.status === "pending" || result.status === "running") {
         saveResult(ctx, row.id, { ...result, status: "error", error: "Interrupted: the server stopped before this model finished" });
       }
     }
-    markRunDone(ctx, row.id);
+    if (!resumes) markRunDone(ctx, row.id);
   }
+  return resumable;
+}
+
+/** Closes the run once no result is pending or running any more. */
+export function markRunDoneIfFinished(ctx: AppContext, runId: string): void {
+  const rows = ctx.db.query<{ data: string }, [string]>("SELECT data FROM run_results WHERE run_id = ?").all(runId);
+  const unfinished = rows.some((r) => {
+    const status = (JSON.parse(r.data) as ModelResult).status;
+    return status === "pending" || status === "running";
+  });
+  if (!unfinished) markRunDone(ctx, runId);
+}
+
+/** One stored result plus its run inputs and where the run lives (for background video work). */
+export function findRunResult(ctx: AppContext, runId: string, modelKey: string): { result: ModelResult; inputs: RunInputs; taskId: string; projectId: string } | null {
+  const row = ctx.db
+    .query<{ data: string; inputs: string; task_id: string; project_id: string }, [string, string]>(
+      `SELECT rr.data, r.inputs, r.task_id, t.project_id FROM run_results rr JOIN runs r ON r.id = rr.run_id
+       JOIN tasks t ON t.id = r.task_id WHERE rr.run_id = ? AND rr.model_key = ?`,
+    )
+    .get(runId, modelKey);
+  if (!row) return null;
+  return { result: JSON.parse(row.data) as ModelResult, inputs: JSON.parse(row.inputs) as RunInputs, taskId: row.task_id, projectId: row.project_id };
 }
