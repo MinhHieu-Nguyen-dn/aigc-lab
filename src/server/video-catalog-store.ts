@@ -141,6 +141,15 @@ function validateModel(raw: unknown, i: number): VideoCatalogModel {
   if (raw.unreleased !== undefined && typeof raw.unreleased !== "boolean") throw new HttpError(400, `${f}.unreleased must be boolean`);
   if (raw.note !== undefined && (typeof raw.note !== "string" || raw.note.length > 500)) throw new HttpError(400, `${f}.note must be a string (max 500 chars)`);
   const refTemplates = validateTemplates(raw.refTemplates, `${f}.refTemplates`);
+  const refLimits = {
+    image: intIn(maxRefs.image, 0, 20, `${f}.maxRefs.image`),
+    video: intIn(maxRefs.video, 0, 20, `${f}.maxRefs.video`),
+    audio: intIn(maxRefs.audio, 0, 20, `${f}.maxRefs.audio`),
+  };
+  // Only Wan requests can carry reference video/audio; other families would send them as images.
+  if (raw.family !== "wan" && (refLimits.video > 0 || refLimits.audio > 0)) {
+    throw new HttpError(400, `${f}.maxRefs.video and .audio must be 0 for the ${raw.family} family (image references only)`);
+  }
   return {
     key: raw.key, label: raw.label.trim(), family: raw.family as VideoFamily,
     modes: validateModes(raw.modes, `${f}.modes`),
@@ -150,11 +159,7 @@ function validateModel(raw: unknown, i: number): VideoCatalogModel {
     resolutions: subsetOf(raw.resolutions, VIDEO_RESOLUTIONS, `${f}.resolutions`),
     durations: { min, max },
     aspectRatios: subsetOf(raw.aspectRatios, VIDEO_ASPECT_RATIOS, `${f}.aspectRatios`),
-    maxRefs: {
-      image: intIn(maxRefs.image, 0, 20, `${f}.maxRefs.image`),
-      video: intIn(maxRefs.video, 0, 20, `${f}.maxRefs.video`),
-      audio: intIn(maxRefs.audio, 0, 20, `${f}.maxRefs.audio`),
-    },
+    maxRefs: refLimits,
     supportsAudio: raw.supportsAudio as boolean,
     supportsNegativePrompt: raw.supportsNegativePrompt as boolean,
     ...(refTemplates ? { refTemplates } : {}),

@@ -5,13 +5,15 @@
  * OSS `upload_host` (no key sent there), then `oss://<key>` in the request plus the
  * `X-DashScope-OssResourceResolve: enable` header. An upload is bound to the model named in
  * getPolicy, so URLs are cached per (ref, API model) for one run only.
+ * Files are read from the run's input snapshot; uploads stream from disk (no in-memory copy) and
+ * every request is aborted when the app stops.
  */
+import { readFileSync } from "node:fs";
 import { extname } from "node:path";
-import type { AppContext } from "./app-context.ts";
 import { isRecord } from "./http-utils.ts";
-import { readRefFile } from "./ref-store.ts";
 import type { VideoCatalogModel } from "./video-catalog-store.ts";
 import type { VideoInputRef } from "./video-payload-builder.ts";
+import type { RunRefSource } from "./video-run-input-snapshot.ts";
 
 /** Public DashScope workspace host, used when an Alibaba Cloud endpoint's own host has no upload API. */
 export const DEFAULT_UPLOAD_ORIGIN = "https://dashscope-intl.aliyuncs.com";
@@ -57,12 +59,13 @@ function parsePolicy(data: unknown): UploadPolicy | null {
   return out as unknown as UploadPolicy;
 }
 
-async function fetchPolicy(endpoint: string, apiKey: string, apiModel: string): Promise<UploadPolicy> {
+async function fetchPolicy(endpoint: string, apiKey: string, apiModel: string, stop: AbortSignal): Promise<UploadPolicy> {
   let lastError = "no response";
   for (const origin of policyOrigins(endpoint)) {
     try {
       const url = `${origin}/api/v1/uploads?action=getPolicy&model=${encodeURIComponent(apiModel)}`;
-      const res = await fetch(url, { headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(POLICY_TIMEOUT_MS) });
+      const signal = AbortSignal.any([AbortSignal.timeout(POLICY_TIMEOUT_MS), stop]);
+      const res = await fetch(url, { headers: { authorization: `Bearer ${apiKey}` }, signal });
       const data: unknown = await res.json().catch(() => null);
       if (res.ok) {
         const policy = parsePolicy(data);
@@ -73,13 +76,14 @@ async function fetchPolicy(endpoint: string, apiKey: string, apiModel: string): 
         lastError = `HTTP ${res.status}${message ? ` ${message}` : ""}`;
       }
     } catch (err) {
+      if (stop.aborted) throw err;
       lastError = (err as Error).message;
     }
   }
   throw new Error(`Temporary upload policy request failed: ${lastError}`);
 }
 
-async function uploadFile(policy: UploadPolicy, filename: string, bytes: Buffer, mime: string): Promise<string> {
+async function uploadFile(policy: UploadPolicy, filename: string, source: RunRefSource, stop: AbortSignal): Promise<string> {
   const key = `${policy.upload_dir}/${filename}`;
   const form = new FormData();
   form.append("OSSAccessKeyId", policy.oss_access_key_id);
@@ -89,8 +93,10 @@ async function uploadFile(policy: UploadPolicy, filename: string, bytes: Buffer,
   form.append("x-oss-forbid-overwrite", policy.x_oss_forbid_overwrite);
   form.append("key", key);
   form.append("success_action_status", "200");
-  form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), filename);
-  const res = await fetch(policy.upload_host, { method: "POST", body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
+  // Bun.file is a lazy, disk-backed Blob: the body streams from the snapshot instead of being buffered.
+  form.append("file", Bun.file(source.path, { type: source.mime }), filename);
+  const signal = AbortSignal.any([AbortSignal.timeout(UPLOAD_TIMEOUT_MS), stop]);
+  const res = await fetch(policy.upload_host, { method: "POST", body: form, signal });
   if (!res.ok) throw new Error(`Temporary upload failed with HTTP ${res.status}`);
   return `oss://${key}`;
 }
@@ -99,7 +105,16 @@ async function uploadFile(policy: UploadPolicy, filename: string, bytes: Buffer,
 export class VideoMediaResolver {
   private readonly cache = new Map<string, Promise<string>>();
 
-  constructor(private readonly ctx: AppContext, private readonly endpoint: string, private readonly apiKey: string) {}
+  /**
+   * @param sources snapshotted ref files of the run, by ref id
+   * @param stop aborted on app stop so no upload keeps the process alive
+   */
+  constructor(
+    private readonly sources: Map<string, RunRefSource>,
+    private readonly endpoint: string,
+    private readonly apiKey: string,
+    private readonly stop: AbortSignal,
+  ) {}
 
   /** Resolves all refs of one model; returns the URL map and whether any URL is an `oss://` upload. */
   async resolve(model: VideoCatalogModel, apiModel: string, refs: VideoInputRef[]): Promise<{ urls: Map<string, string>; ossResolve: boolean }> {
@@ -121,15 +136,28 @@ export class VideoMediaResolver {
     return pending;
   }
 
+  private source(ref: VideoInputRef): RunRefSource {
+    const source = this.sources.get(ref.id);
+    if (!source) throw new Error(`Reference #${ref.order} (${ref.filename}) is not part of this run's inputs`);
+    return source;
+  }
+
+  /** Wan images only (capped at upload), so reading them into memory is bounded. */
   private dataUri(ref: VideoInputRef): string {
-    const { bytes, mime } = readRefFile(this.ctx, ref);
+    const { path, mime } = this.source(ref);
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(path);
+    } catch {
+      throw new Error(`Reference file for #${ref.order} (${ref.filename}) is missing from the run inputs`);
+    }
     return `data:${mime};base64,${bytes.toString("base64")}`;
   }
 
   private async upload(apiModel: string, ref: VideoInputRef): Promise<string> {
-    const { bytes, mime } = readRefFile(this.ctx, ref);
+    const source = this.source(ref);
     const ext = extname(ref.filename).slice(1).toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
-    const policy = await fetchPolicy(this.endpoint, this.apiKey, apiModel);
-    return uploadFile(policy, `${ref.id}.${ext}`, bytes, mime);
+    const policy = await fetchPolicy(this.endpoint, this.apiKey, apiModel, this.stop);
+    return uploadFile(policy, `${ref.id}.${ext}`, source, this.stop);
   }
 }

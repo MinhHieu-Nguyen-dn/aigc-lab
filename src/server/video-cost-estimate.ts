@@ -6,7 +6,7 @@
  * Returns undefined when the model has no price for the resolution.
  */
 import { isRecord } from "./http-utils.ts";
-import type { VideoCatalogModel, VideoResolution } from "./video-catalog-store.ts";
+import type { VideoCatalogModel, VideoFamily, VideoResolution } from "./video-catalog-store.ts";
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
 
@@ -41,8 +41,13 @@ export function estimateVideoCost({ model, catalog, resolution, audio, requested
   return Math.round(price * seconds * 1e6) / 1e6;
 }
 
-/** Duration of the output video in seconds when usage reports it. */
-export function outputSeconds(usage: unknown): number | undefined {
+/**
+ * Duration of the output video in seconds when usage reports it. Wan's `usage.duration` is billed
+ * input + output seconds, so for Wan (or an unknown family) only `output_video_duration` counts.
+ */
+export function outputSeconds(usage: unknown, family: VideoFamily | undefined): number | undefined {
   const u = isRecord(usage) ? usage : {};
-  return num(u.output_video_duration) ?? num(u.duration);
+  const output = num(u.output_video_duration);
+  if (family === undefined || family === "wan") return output;
+  return output ?? num(u.duration);
 }

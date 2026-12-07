@@ -1,13 +1,14 @@
 /**
  * Polls submitted Model Studio video tasks (`GET /api/v1/tasks/{id}`) every `ctx.videoPolling.intervalMs`
  * until SUCCEEDED (MP4 downloaded to `runs/<runId>/<modelKey>-0.mp4`) or FAILED / CANCELED / UNKNOWN.
- * Transient failures (network, 429, 5xx, missing key, unreadable credentials) are retried for up to
- * 30 minutes; a task older than 24 hours (upstream task ids expire then) fails with a timeout.
+ * Transient failures (network, 429, 5xx, missing key, unreadable credentials, and 401/403 because a
+ * rotated or mistyped key can be fixed in settings while the task keeps running upstream) are retried
+ * for up to 30 minutes; a task older than 24 hours (upstream task ids expire then) fails with a timeout.
  * Results are keyed `${runId}/${modelKey}`; every terminal outcome releases the family slot and closes
  * the run once nothing is left unfinished. Polling resumes on startup; app stop clears the timers.
  */
 import { rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { AppContext } from "./app-context.ts";
 import { originOf } from "./http-utils.ts";
 import { loadAuth, resolveEffective } from "./model-studio-auth-store.ts";
@@ -26,6 +27,9 @@ export const VIDEO_DOWNLOAD_LIMIT = 500 * 1024 * 1024;
 export const VIDEO_DOWNLOAD_TIMEOUT_MS = 300_000;
 
 export const resultKey = (runId: string, modelKey: string) => `${runId}/${modelKey}`;
+
+/** Poll HTTP statuses fixable in settings (expired / rotated / wrong-account key): retried, not terminal. */
+export const RETRYABLE_POLL_STATUSES = [401, 403];
 
 /** Runs `work` in the background (awaited by app stop and tests); an unexpected throw fails the result. */
 export function trackVideoWork(ctx: AppContext, runId: string, modelKey: string, work: () => Promise<void>): void {
@@ -93,21 +97,24 @@ async function completeVideo(ctx: AppContext, runId: string, found: { result: Mo
   const dlStart = performance.now();
   let bytes: number;
   try {
-    ({ bytes } = await downloadToFile(out.videoUrl, dest, VIDEO_DOWNLOAD_LIMIT, VIDEO_DOWNLOAD_TIMEOUT_MS));
+    ({ bytes } = await downloadToFile(out.videoUrl, dest, VIDEO_DOWNLOAD_LIMIT, VIDEO_DOWNLOAD_TIMEOUT_MS, ctx.videoPolling.abort.signal));
     const head = new Uint8Array(await Bun.file(dest).slice(0, 12).arrayBuffer());
     if (String.fromCharCode(...head.subarray(4, 8)) !== "ftyp") throw new Error("Downloaded file is not an MP4 video");
   } catch (err) {
     rmSync(dest, { force: true });
+    // Aborted by app stop: the task keeps its id and the next start polls and downloads it again.
+    if (ctx.videoPolling.stopped) return;
     return finishResult(ctx, runId, { ...base, status: "error", error: `Generated but could not download the video: ${(err as Error).message}` });
   }
   if (!runExists(ctx, runId)) {
-    rmSync(dest, { force: true });
+    // Deleted during the download, which re-created the run folder: remove it entirely.
+    rmSync(dirname(dest), { recursive: true, force: true });
     return releaseSlot(ctx, resultKey(runId, base.modelKey));
   }
   const params = found.inputs.videoParams;
   const catalog = getVideoCatalog(ctx.db).models;
   const model = catalog.find((m) => m.key === base.modelKey);
-  const durationSec = outputSeconds(usage) ?? params?.duration;
+  const durationSec = outputSeconds(usage, model?.family) ?? params?.duration;
   const estCost = model && params
     ? estimateVideoCost({ model, catalog, resolution: params.resolution, audio: params.audio, requestedSeconds: params.duration, usage })
     : undefined;
@@ -138,7 +145,7 @@ export async function pollVideoTask(ctx: AppContext, runId: string, modelKey: st
   const current = findRunResult(ctx, runId, modelKey);
   if (!current || current.result.status !== "running") return releaseSlot(ctx, resultKey(runId, modelKey));
   if (!outcome.ok) {
-    if (outcome.transient) return retryOrFail(ctx, runId, current.result, outcome.error ?? "Request failed");
+    if (outcome.transient || RETRYABLE_POLL_STATUSES.includes(outcome.httpStatus ?? 0)) return retryOrFail(ctx, runId, current.result, outcome.error ?? "Request failed");
     return finishResult(ctx, runId, { ...current.result, status: "error", error: outcome.error ?? "Task query failed" });
   }
   ctx.videoPolling.failingSince.delete(resultKey(runId, modelKey));
@@ -165,6 +172,7 @@ export function resumeVideoPolling(ctx: AppContext, resumable: ResumableVideoRes
 export function stopVideoPolling(ctx: AppContext): void {
   const polling = ctx.videoPolling;
   polling.stopped = true;
+  polling.abort.abort(new Error("Server is stopping"));
   for (const timer of polling.timers.values()) clearTimeout(timer);
   polling.timers.clear();
   polling.waiting.clear();

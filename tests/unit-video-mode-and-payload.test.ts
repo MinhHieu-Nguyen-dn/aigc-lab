@@ -5,7 +5,7 @@ import { compileVideoPrompt } from "../src/server/prompt-compiler.ts";
 import { avMagicMatches, classifyUpload } from "../src/server/ref-media-validation.ts";
 import { DEFAULT_VIDEO_CATALOG } from "../src/server/video-catalog-defaults.ts";
 import { validateVideoCatalog, type VideoCatalogModel } from "../src/server/video-catalog-store.ts";
-import { estimateVideoCost } from "../src/server/video-cost-estimate.ts";
+import { estimateVideoCost, outputSeconds } from "../src/server/video-cost-estimate.ts";
 import { detectVideoMode, type RefRole } from "../src/server/video-mode-detection.ts";
 import { DEFAULT_VIDEO_PARAMS, mergeVideoParams, parseStoredVideoParams } from "../src/server/video-params-validation.ts";
 import { planVideoModel, type VideoGenerationInputs, type VideoInputRef } from "../src/server/video-payload-builder.ts";
@@ -169,6 +169,21 @@ describe("cost and URLs", () => {
     expect(estimateVideoCost({ model: pix, catalog, resolution: "720P", audio: false, requestedSeconds: 5, usage: { output_video_duration: 5 } })).toBe(0.2);
     expect(estimateVideoCost({ model: pix, catalog, resolution: "720P", audio: true, requestedSeconds: 5, usage: {} })).toBe(0.27);
     expect(estimateVideoCost({ model: pix, catalog, resolution: "480P", audio: false, requestedSeconds: 5, usage: {} })).toBeUndefined();
+  });
+  test("output duration: Wan never uses usage.duration (billed input + output seconds)", () => {
+    expect(outputSeconds({ duration: 15 }, "wan")).toBeUndefined();
+    expect(outputSeconds({ duration: 15, output_video_duration: 5 }, "wan")).toBe(5);
+    expect(outputSeconds({ duration: 15 }, undefined)).toBeUndefined();
+    expect(outputSeconds({ duration: 8 }, "pixverse")).toBe(8);
+    expect(outputSeconds({ duration: 8, output_video_duration: 6 }, "vidu")).toBe(6);
+    expect(outputSeconds(null, "vidu")).toBeUndefined();
+  });
+  test("catalog: only Wan may accept reference video/audio", () => {
+    const pix = model("pixverse-v6");
+    for (const maxRefs of [{ ...pix.maxRefs, video: 1 }, { ...pix.maxRefs, audio: 2 }]) {
+      expect(() => validateVideoCatalog({ models: [{ ...pix, maxRefs }] })).toThrow("must be 0 for the pixverse family");
+    }
+    expect(() => validateVideoCatalog({ models: [{ ...model("wan3.0-video"), maxRefs: { image: 1, video: 3, audio: 3 } }] })).not.toThrow();
   });
   test("video URLs live on the endpoint origin; the upload policy only falls back for Alibaba Cloud hosts", () => {
     const ep = "https://ws-1.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation";

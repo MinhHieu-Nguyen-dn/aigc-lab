@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tinyMp4 } from "../scripts/mock-model-studio-video.ts";
 import { DEFAULT_VIDEO_CATALOG } from "../src/server/video-catalog-defaults.ts";
-import { createHarness, MOCK_GOOD_KEY, pngBytes, setupTask, type Harness } from "./helpers/test-harness.ts";
+import { createHarness, MOCK_GOOD_KEY, pngBytes, setupTask, TEST_POLL_INTERVAL_MS, type Harness } from "./helpers/test-harness.ts";
 
 let h: Harness;
 let pid: string;
@@ -205,6 +205,72 @@ describe("video runs", () => {
     const run = await h.waitForRun(post.data.id);
     expect(run.results[0]!.status).toBe("ok");
     expect(run.results[0]!.videos).toHaveLength(1);
+  });
+
+  test("refs are snapshotted at run start: deleting refs while a model waits for a slot does not fail it", async () => {
+    h.mock.video.hold = true;
+    h.mock.video.uploads.length = 0;
+    h.mock.video.videoRequests.length = 0;
+    try {
+      // Three runs of two Wan models: five take the Wan slots (held RUNNING), the sixth waits.
+      const blockers: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const tid = await videoTask(`block-${i}`, { prompt: "hold", models: ["wan3.0-video", "wan3.0-video-prime"] });
+        blockers.push((await h.api("POST", `/api/tasks/${tid}/runs`, {})).data.id);
+      }
+      const tid = await videoTask("snapshot", { models: ["wan3.0-video"] });
+      const img = (await h.upload(tid, "cat.png", pngBytes())).data;
+      const vid = (await h.upload(tid, "move.mp4", tinyMp4())).data;
+      await h.api("PATCH", `/api/tasks/${tid}`, { prompt: `{{ref:${img.id}}} follows {{ref:${vid.id}}}` });
+      const post = await h.api("POST", `/api/tasks/${tid}/runs`, {});
+      expect(post.status).toBe(202);
+      expect(post.data.results[0].status).toBe("pending");
+      const taskDirPath = join(h.imagesDir, "projects", pid, "tasks", tid);
+      expect(existsSync(join(taskDirPath, "runs", post.data.id, "inputs", `${img.id}.png`))).toBe(true);
+      expect(existsSync(join(taskDirPath, "runs", post.data.id, "inputs", `${vid.id}.mp4`))).toBe(true);
+      expect((await h.api("DELETE", `/api/tasks/${tid}/refs/${img.id}`)).status).toBeLessThan(300);
+      expect((await h.api("DELETE", `/api/tasks/${tid}/refs/${vid.id}`)).status).toBeLessThan(300);
+      expect((await h.api("GET", `/api/runs/${post.data.id}`)).data.results[0].status).toBe("pending");
+
+      h.mock.video.hold = false;
+      for (const id of blockers) await h.waitForRun(id);
+      const run = await h.waitForRun(post.data.id);
+      expect(run.results[0]).toMatchObject({ status: "ok", mode: "r2v" });
+      const sent = h.mock.video.videoRequests.filter((r) => r.prompt === "Image 1 follows Video 1");
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.media[0]!.url).toStartWith("data:image/png;base64,");
+      expect(sent[0]!.media[1]!.url).toStartWith("oss://");
+      // The upload streamed the whole snapshot file.
+      expect(h.mock.video.uploads.map((u) => u.bytes)).toEqual([tinyMp4().byteLength]);
+    } finally {
+      h.mock.video.hold = false;
+    }
+  });
+
+  test("401 while polling is retried until the key is fixed, not a permanent failure", async () => {
+    h.mock.video.hold = true;
+    try {
+      const tid = await videoTask("rotated-key", { prompt: "slow", models: ["wan3.0-video"] });
+      const post = await h.api("POST", `/api/tasks/${tid}/runs`, {});
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const r = (await h.api("GET", `/api/runs/${post.data.id}`)).data.results[0];
+        if (r.upstreamTaskId && r.taskStatus === "RUNNING") break;
+        await Bun.sleep(20);
+      }
+      await h.api("PUT", "/api/credentials", { endpoint: h.mock.url, apiKey: "sk-rotated-wrong-key" });
+      await Bun.sleep(TEST_POLL_INTERVAL_MS * 10);
+      const mid = (await h.api("GET", `/api/runs/${post.data.id}`)).data.results[0];
+      expect(mid.status).toBe("running");
+      expect(mid.error).toBeUndefined();
+      await h.api("PUT", "/api/credentials", { endpoint: h.mock.url, apiKey: MOCK_GOOD_KEY });
+      h.mock.video.hold = false;
+      const run = await h.waitForRun(post.data.id);
+      expect(run.results[0]!.status).toBe("ok");
+    } finally {
+      h.mock.video.hold = false;
+      await h.api("PUT", "/api/credentials", { endpoint: h.mock.url, apiKey: MOCK_GOOD_KEY });
+    }
   });
 
   test("videos can be rated; out-of-range indexes are 404", async () => {

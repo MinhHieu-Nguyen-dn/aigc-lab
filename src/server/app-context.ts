@@ -27,6 +27,8 @@ export interface VideoPollingState {
   waiting: Map<string, { id: string; start: () => void }[]>;
   /** Set on app stop so in-flight work does not schedule new timers or submissions. */
   stopped: boolean;
+  /** Aborted on app stop: cancels in-flight reference uploads and result downloads. */
+  abort: AbortController;
 }
 
 export interface AppContext {

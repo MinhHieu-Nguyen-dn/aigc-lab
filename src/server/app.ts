@@ -48,7 +48,7 @@ export function createContext(
   const ctx: AppContext = {
     db: openDatabase(absImages), imagesDir: absImages, publicDir: resolve(publicDir), pendingRuns: new Set(),
     translationPolling: { intervalMs: translationPollIntervalMs, timers: new Map(), failingSince: new Map(), stopped: false },
-    videoPolling: { intervalMs: videoPollIntervalMs, timers: new Map(), failingSince: new Map(), activeSlots: new Map(), waiting: new Map(), stopped: false },
+    videoPolling: { intervalMs: videoPollIntervalMs, timers: new Map(), failingSince: new Map(), activeSlots: new Map(), waiting: new Map(), stopped: false, abort: new AbortController() },
   };
   resumeVideoPolling(ctx, recoverInterruptedRuns(ctx));
   recoverTranslationJobs(ctx);

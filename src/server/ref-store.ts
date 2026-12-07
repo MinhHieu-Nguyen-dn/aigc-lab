@@ -173,11 +173,17 @@ export function deleteRef(ctx: AppContext, tid: string, refId: string): void {
 }
 
 /** Reads a ref file's bytes and MIME type; 409 when the ref or its file disappeared. */
-export function readRefFile(ctx: AppContext, ref: Pick<RefJson, "id" | "order" | "filename">): { bytes: Buffer; mime: string } {
+/** Absolute path and MIME type of a stored ref file; 409 when the ref row is gone. */
+export function refFileSource(ctx: AppContext, ref: Pick<RefJson, "id">): { path: string; mime: string } {
   const row = ctx.db.query<RefRow, [string]>("SELECT * FROM refs WHERE id = ?").get(ref.id);
   if (!row) throw new HttpError(409, `Reference ${ref.id} no longer exists`);
+  return { path: resolve(ctx.imagesDir, row.rel_path), mime: row.mime };
+}
+
+export function readRefFile(ctx: AppContext, ref: Pick<RefJson, "id" | "order" | "filename">): { bytes: Buffer; mime: string } {
+  const { path, mime } = refFileSource(ctx, ref);
   try {
-    return { bytes: readFileSync(resolve(ctx.imagesDir, row.rel_path)), mime: row.mime };
+    return { bytes: readFileSync(path), mime };
   } catch {
     throw new HttpError(409, `Reference file for #${ref.order} (${ref.filename}) is missing on disk`);
   }
