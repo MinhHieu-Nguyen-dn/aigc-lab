@@ -76,7 +76,9 @@ describe("persistence and files", () => {
 
   test("public index served at / with SPA fallback; unknown api 404", async () => {
     expect(await (await fetch(h.app.url + "/")).text()).toContain("studio");
-    expect(await (await fetch(h.app.url + "/some/route")).text()).toContain("studio");
+    expect(await (await fetch(h.app.url + "/projects/p_1/tasks/t_2")).text()).toContain("studio");
+    // Extensionless typos outside the client route shapes are real 404s, not the shell.
+    expect((await fetch(h.app.url + "/some/route")).status).toBe(404);
     expect((await fetch(h.app.url + "/missing.js")).status).toBe(404);
     expect((await fetch(h.app.url + "/api/nope")).status).toBe(404);
   });

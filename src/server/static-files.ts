@@ -48,11 +48,16 @@ export function serveImagesFile(ctx: AppContext, subPath: string, range?: string
 /** Prefixes owned by other handlers or apps; the SPA fallback must never answer for them. */
 const NON_SPA_PREFIXES = ["/api", "/files", "/canvas"];
 
-/** True when an extensionless path should be answered with the SPA shell (index.html). */
+/** Route shapes the SPA router understands (url-routes.js); other paths are real 404s. */
+const SPA_ROUTE = /^\/(?:projects\/[^/]+(?:\/tasks\/[^/]+(?:\/runs\/[^/]+)?)?|settings|history|leaderboard|tools\/(?:image-translation|video-translation))$/;
+
+/** True when a known extensionless client route should be answered with the SPA shell (index.html). */
 export function isSpaPath(pathname: string): boolean {
   if (NON_SPA_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"))) return false;
   const last = pathname.split("/").pop() ?? "";
-  return !last.includes(".");
+  if (last.includes(".")) return false;
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  return clean === "/" || SPA_ROUTE.test(clean);
 }
 
 export function servePublic(ctx: AppContext, pathname: string): Response {

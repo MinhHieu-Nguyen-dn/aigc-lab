@@ -79,12 +79,15 @@ describe("canvas status and proxy", () => {
   });
 
   test("disallowed paths and methods are refused before any upstream call", async () => {
-    for (const path of ["/__mock/requests", "/api/v1/apps/x/completion", "/api/v1/tasks/a/b", "/compatible-mode/v1//models", "/api/v1/tasks/..%2Fx"]) {
+    for (const path of [
+      "/__mock/requests", "/api/v1/apps/x/completion", "/api/v1/tasks/a/b", "/compatible-mode/v1//models", "/api/v1/tasks/..%2Fx",
+      "/compatible-mode/v1/files", "/api/v1/services/aigc/text-generation/generation", "/api/v1/services/aigc/x",
+    ]) {
       const res = await call("GET", `/canvas/proxy${path}`);
       expect(res.status).toBe(403);
     }
     expect((await call("DELETE", "/canvas/proxy/api/v1/tasks/abc")).status).toBe(405);
-    expect((await call("POST", "/canvas/proxy/api/v1/services/aigc/x", { headers: { "content-type": "text/plain" } })).status).toBe(415);
+    expect((await call("POST", "/canvas/proxy/compatible-mode/v1/chat/completions", { headers: { "content-type": "text/plain" } })).status).toBe(415);
   });
 
   test("save only downloads from Alibaba Cloud or the saved endpoint", async () => {

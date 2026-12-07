@@ -9,7 +9,7 @@
 import { renameSync, rmSync, statSync } from "node:fs";
 import { HttpError, isRecord } from "./http-utils.ts";
 import { enginePath, requireFileName, requireRunId, runFile } from "./canvas-paths.ts";
-import { probeMedia, runFfmpeg, type MediaInfo } from "./canvas-ffmpeg-runner.ts";
+import { FFMPEG_TIMEOUT_MS, PROBE_TIMEOUT_MS, probeMedia, runFfmpeg, type MediaInfo } from "./canvas-ffmpeg-runner.ts";
 
 const MP4 = /\.mp4$/i;
 const MAX_SEGMENTS = 60;
@@ -17,6 +17,34 @@ const MAX_CLIPS = 60;
 const FPS = 30;
 export const XFADE_TRANSITIONS = ["fade", "dissolve", "fadeblack", "fadewhite", "smoothleft", "circleopen"];
 const ENCODE_ARGS = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4"];
+/** One split/merge request may keep ffmpeg busy for at most this long in total. */
+const EDIT_BUDGET_MS = FFMPEG_TIMEOUT_MS;
+
+/**
+ * Shared wall-clock budget for every ffmpeg/ffprobe step of one request: each step gets at most
+ * its own timeout, and the request stops once the total is spent (a 60-segment split cannot
+ * chain 60 full timeouts into hours of work).
+ */
+export function timeBudget(totalMs: number): () => number {
+  const end = Date.now() + totalMs;
+  return () => {
+    const left = end - Date.now();
+    if (left <= 0) throw new HttpError(504, `Video edit took longer than ${Math.round(totalMs / 1000)}s and was stopped`);
+    return left;
+  };
+}
+
+/** Only one split/merge runs at a time; a second concurrent request is refused instead of queued. */
+let editRunning = false;
+async function withEditSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (editRunning) throw new HttpError(409, "Another video edit is already running; wait for it to finish");
+  editRunning = true;
+  try {
+    return await fn();
+  } finally {
+    editRunning = false;
+  }
+}
 
 function existingFile(path: string, label: string): string {
   try {
@@ -28,10 +56,10 @@ function existingFile(path: string, label: string): string {
 }
 
 /** Runs ffmpeg into `<target>.part`, then renames it into place. */
-async function encodeTo(target: string, args: string[]): Promise<void> {
+async function encodeTo(target: string, args: string[], timeoutMs: number): Promise<void> {
   const part = `${target}.part`;
   try {
-    await runFfmpeg([...args, ...ENCODE_ARGS, part]);
+    await runFfmpeg([...args, ...ENCODE_ARGS, part], timeoutMs);
     renameSync(part, target);
   } finally {
     rmSync(part, { force: true });
@@ -45,7 +73,11 @@ const num = (v: unknown, field: string, min: number, max: number): number => {
 };
 
 /** POST /canvas/local/split `{run, file, segments:[{start, duration, name}]}`. */
-export async function splitClip(imagesDir: string, body: Record<string, unknown>): Promise<{ ok: true; files: { name: string; path: string }[] }> {
+export function splitClip(imagesDir: string, body: Record<string, unknown>): Promise<{ ok: true; files: { name: string; path: string }[] }> {
+  return withEditSlot(() => splitClipInner(imagesDir, body));
+}
+
+async function splitClipInner(imagesDir: string, body: Record<string, unknown>): Promise<{ ok: true; files: { name: string; path: string }[] }> {
   const run = requireRunId(body.run);
   const src = existingFile(runFile(imagesDir, run, requireFileName(body.file, "file", MP4)), "Source clip");
   if (!Array.isArray(body.segments) || !body.segments.length || body.segments.length > MAX_SEGMENTS) {
@@ -57,9 +89,10 @@ export async function splitClip(imagesDir: string, body: Record<string, unknown>
     if (name === body.file) throw new HttpError(400, `'segments[${i}].name' must differ from the source clip`);
     return { start: num(s.start, `segments[${i}].start`, 0, 3600), duration: num(s.duration, `segments[${i}].duration`, 0.05, 600), name };
   });
+  const budget = timeBudget(EDIT_BUDGET_MS);
   const files: { name: string; path: string }[] = [];
   for (const seg of segments) {
-    await encodeTo(runFile(imagesDir, run, seg.name), ["-ss", seg.start.toFixed(3), "-i", src, "-t", seg.duration.toFixed(3)]);
+    await encodeTo(runFile(imagesDir, run, seg.name), ["-ss", seg.start.toFixed(3), "-i", src, "-t", seg.duration.toFixed(3)], Math.min(FFMPEG_TIMEOUT_MS, budget()));
     files.push({ name: seg.name, path: enginePath(run, seg.name) });
   }
   return { ok: true, files };
@@ -84,7 +117,11 @@ export interface MergeResult {
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
 /** POST /canvas/local/merge `{run, out, clips:[{file, audioFile?}], joins:['cut'|'fade'], transition, fade}`. */
-export async function mergeClips(imagesDir: string, body: Record<string, unknown>): Promise<MergeResult> {
+export function mergeClips(imagesDir: string, body: Record<string, unknown>): Promise<MergeResult> {
+  return withEditSlot(() => mergeClipsInner(imagesDir, body));
+}
+
+async function mergeClipsInner(imagesDir: string, body: Record<string, unknown>): Promise<MergeResult> {
   const run = requireRunId(body.run);
   const out = requireFileName(body.out, "out", MP4);
   if (!Array.isArray(body.clips) || !body.clips.length || body.clips.length > MAX_CLIPS) {
@@ -94,6 +131,7 @@ export async function mergeClips(imagesDir: string, body: Record<string, unknown
   const transition = typeof body.transition === "string" && XFADE_TRANSITIONS.includes(body.transition) ? body.transition : "fade";
   const fade = body.fade == null ? 0.5 : num(body.fade, "fade", 0.1, 3);
 
+  const budget = timeBudget(EDIT_BUDGET_MS);
   const inputs: string[] = [];
   const clips: MergeClip[] = [];
   for (const [i, raw] of body.clips.entries()) {
@@ -101,14 +139,14 @@ export async function mergeClips(imagesDir: string, body: Record<string, unknown
     const file = requireFileName(raw.file, `clips[${i}].file`, MP4);
     if (file === out) throw new HttpError(400, "'out' must differ from every clip");
     const path = existingFile(runFile(imagesDir, run, file), `Clip ${file}`);
-    const info = await probeMedia(path);
+    const info = await probeMedia(path, Math.min(PROBE_TIMEOUT_MS, budget()));
     if (!info.width || !info.height || info.duration <= 0) throw new HttpError(400, `Clip ${file} has no video stream`);
     inputs.push("-i", path);
     const video = inputs.length / 2 - 1;
     let audio: MergeClip["audio"] = info.hasAudio ? { input: video } : null;
     if (raw.audioFile != null && raw.audioFile !== "") {
       const audioPath = existingFile(runFile(imagesDir, run, requireFileName(raw.audioFile, `clips[${i}].audioFile`, MP4)), "Audio source clip");
-      if ((await probeMedia(audioPath)).hasAudio) {
+      if ((await probeMedia(audioPath, Math.min(PROBE_TIMEOUT_MS, budget()))).hasAudio) {
         inputs.push("-i", audioPath);
         audio = { input: inputs.length / 2 - 1 };
       }
@@ -141,8 +179,8 @@ export async function mergeClips(imagesDir: string, body: Record<string, unknown
   }
 
   const target = runFile(imagesDir, run, out);
-  await encodeTo(target, [...inputs, "-filter_complex", filters.join(";"), "-map", `[${v}]`, "-map", `[${a}]`, "-r", String(FPS)]);
-  const info = await probeMedia(target);
+  await encodeTo(target, [...inputs, "-filter_complex", filters.join(";"), "-map", `[${v}]`, "-map", `[${a}]`, "-r", String(FPS)], Math.min(FFMPEG_TIMEOUT_MS, budget()));
+  const info = await probeMedia(target, Math.min(PROBE_TIMEOUT_MS, budget()));
   return {
     path: enginePath(run, out), file: out,
     duration: Math.round(info.duration * 100) / 100, width: info.width, height: info.height, bytes: statSync(target).size,
