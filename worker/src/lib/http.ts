@@ -6,7 +6,9 @@ export { HttpError, json, errorResponse, readJsonObject, requireName, isRecord, 
 
 /** Stops other sites from framing the UI (clickjacking the run/delete buttons). */
 export function withFramingProtection(res: Response): Response {
-  res.headers.set("x-frame-options", "DENY");
-  res.headers.set("content-security-policy", "frame-ancestors 'none'");
-  return res;
+  // Asset responses carry immutable headers; rebuild before adding security headers.
+  const out = new Response(res.body, res);
+  out.headers.set("x-frame-options", "DENY");
+  out.headers.set("content-security-policy", "frame-ancestors 'none'");
+  return out;
 }

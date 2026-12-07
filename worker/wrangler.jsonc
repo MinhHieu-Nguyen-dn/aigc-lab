@@ -3,7 +3,7 @@
   //   wrangler d1 migrations apply aigc-lab-db --remote && wrangler deploy
   "name": "aigc-lab",
   "main": "src/index.ts",
-  "compatibility_date": "2026-12-08",
+  "compatibility_date": "2026-12-03",
   // node:path is used by shared validation modules; no filesystem access exists in the Worker.
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
