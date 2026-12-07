@@ -10,6 +10,9 @@ import { join, resolve, sep } from "node:path";
 import type { AppContext } from "./app-context.ts";
 import { errorResponse } from "./http-utils.ts";
 import { safeResolve } from "./paths.ts";
+import { isSpaPath } from "./spa-paths.ts";
+
+export { isSpaPath } from "./spa-paths.ts";
 
 function isFile(path: string): boolean {
   try {
@@ -43,16 +46,6 @@ export function serveImagesFile(ctx: AppContext, subPath: string, range?: string
   const allowed = !!target && SERVED_ROOTS.some((root) => target.startsWith(resolve(ctx.imagesDir, root) + sep));
   if (!target || !allowed || !isFile(target)) return errorResponse(404, "File not found");
   return fileResponse(target, "private, max-age=3600", range);
-}
-
-/** Prefixes owned by other handlers or apps; the SPA fallback must never answer for them. */
-const NON_SPA_PREFIXES = ["/api", "/files", "/canvas"];
-
-/** True when an extensionless path should be answered with the SPA shell (index.html). */
-export function isSpaPath(pathname: string): boolean {
-  if (NON_SPA_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"))) return false;
-  const last = pathname.split("/").pop() ?? "";
-  return !last.includes(".");
 }
 
 export function servePublic(ctx: AppContext, pathname: string): Response {

@@ -9,26 +9,11 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "./app-context.ts";
 import { errorResponse, isRecord } from "./http-utils.ts";
+import { cardFromMeta, cardFromRun, type CanvasRunCard } from "./canvas-run-cards.ts";
+
+export type { CanvasRunCard } from "./canvas-run-cards.ts";
 import { canvasRoot, isFileName, isRunId, runFile } from "./canvas-paths.ts";
 import { safeResolve } from "./paths.ts";
-
-export interface CanvasRunCard {
-  runId: string;
-  title: string;
-  product: string;
-  savedAt: number;
-  complete: boolean;
-  totalMs: number;
-  cost: number | null;
-  video: string;
-  mode: string;
-  lang: string;
-  thumb: string | null;
-}
-
-const MAX_THUMB_CHARS = 400_000;
-const str = (v: unknown, max = 300): string => (typeof v === "string" ? v.slice(0, max) : "");
-const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 function readJson(path: string): unknown {
   try {
@@ -44,31 +29,6 @@ function mtimeMs(path: string): number {
   } catch {
     return 0;
   }
-}
-
-/** Gallery card from meta.json written by the canvas; only known fields, sizes bounded. */
-function cardFromMeta(runId: string, meta: Record<string, unknown>, fallbackAt: number): CanvasRunCard {
-  const thumb = str(meta.thumb, MAX_THUMB_CHARS);
-  return {
-    runId, title: str(meta.title) || runId, product: str(meta.product), savedAt: finite(meta.savedAt) ?? fallbackAt,
-    complete: meta.complete === true, totalMs: finite(meta.totalMs) ?? 0, cost: finite(meta.cost),
-    video: str(meta.video, 100), mode: str(meta.mode, 20), lang: str(meta.lang, 5) || "en",
-    thumb: /^data:image\/(png|jpeg|webp);base64,/.test(thumb) ? thumb : null,
-  };
-}
-
-/** Card derived from run.json when meta.json is missing or unreadable. */
-function cardFromRun(runId: string, run: Record<string, unknown>, fallbackAt: number): CanvasRunCard {
-  const section = (k: string) => (isRecord(run[k]) ? run[k] : {});
-  const brief = section("brief"), concept = section("concept"), video = section("video"), fin = section("final");
-  const ran = isRecord(video.ran) ? video.ran : {};
-  const title = isRecord(concept.data) ? str(concept.data.title) : "";
-  const started = finite(concept.startedAt), finished = finite(fin.finishedAt);
-  return {
-    runId, title: title || str(brief.product) || runId, product: str(brief.product), savedAt: finished ?? fallbackAt,
-    complete: fin.status === "done", totalMs: started && finished && finished > started ? finished - started : 0, cost: null,
-    video: str(ran.model, 100) || str(video.model, 100), mode: str(ran.mode, 20) || str(video.mode, 20), lang: "en", thumb: null,
-  };
 }
 
 /** GET /canvas/api/runs -> `{runs: CanvasRunCard[]}`, newest first. */

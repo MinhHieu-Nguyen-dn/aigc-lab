@@ -7,10 +7,9 @@
 import sharp, { type Metadata, type OutputInfo } from "sharp";
 import { HttpError } from "./http-utils.ts";
 
-/** Raw size we allow on the wire. Base64 adds ~33%, so 7 MB stays under 10 MB even if the limit counts the encoded string. */
-export const SEND_MAX_BYTES = 7 * 1024 * 1024;
-export const SEND_MAX_SIDE = 8000;
-export const SEND_MAX_ASPECT = 10;
+import { SEND_MAX_ASPECT, SEND_MAX_BYTES, SEND_MAX_SIDE } from "./ref-media-validation.ts";
+
+export { SEND_MAX_ASPECT, SEND_MAX_BYTES, SEND_MAX_SIDE } from "./ref-media-validation.ts";
 /** Longest-side steps tried in order; 4096 keeps detail well above the 2048 px the models work best at. */
 const SIDE_LADDER = [4096, 3072, 2048, 1536, 1024];
 const QUALITY = 90;

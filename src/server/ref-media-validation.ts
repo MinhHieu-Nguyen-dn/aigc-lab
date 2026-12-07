@@ -26,6 +26,11 @@ export const MIME_BY_EXT: Record<string, string> = {
 };
 
 /** Largest image accepted on upload; anything above Model Studio's 10 MB input limit is scaled down on the way in. */
+/** Model Studio input limits for reference images (raw bytes; base64 adds ~33%). */
+export const SEND_MAX_BYTES = 7 * 1024 * 1024;
+export const SEND_MAX_SIDE = 8000;
+export const SEND_MAX_ASPECT = 10;
+
 export const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_AUDIO_UPLOAD_BYTES = 15 * 1024 * 1024;

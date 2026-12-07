@@ -1,5 +1,7 @@
-images/
 node_modules/
+images/
 test-assets/
 .DS_Store
 plans/
+.dev.vars
+.wrangler/
