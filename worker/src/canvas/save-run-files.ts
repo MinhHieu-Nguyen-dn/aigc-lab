@@ -1,7 +1,7 @@
 /**
  * Writes into an ad canvas run in R2:
  *  - save:      streams a generated image/video (Model Studio OSS result URL) into the run;
- *               only https *.aliyuncs.com or the saved endpoint's origin, no redirects,
+ *               only https OSS result hosts or the saved endpoint's origin (shared allowlist), no redirects,
  *               300MB cap counted while streaming (R2 put commits only on a clean end);
  *  - save-json: stores the run recording (run.json) or its gallery card (meta.json).
  */
@@ -10,6 +10,7 @@ import { putBytes, putStream } from "../lib/r2.ts";
 import { enginePath, requireFileName, requireRunId } from "../../../src/server/canvas-names.ts";
 import { modelStudioAuth, type WorkerContext } from "../context.ts";
 import { liveRunKey, MEDIA_RE, mimeOf } from "./run-keys.ts";
+import { allowedResultUrl } from "../../../src/server/canvas-run-policy.ts";
 
 const RECORDING_NAMES = new Set(["run.json", "meta.json"]);
 const MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024;
@@ -17,18 +18,7 @@ const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 
 /** Result URLs come from Alibaba Cloud OSS; the saved endpoint's own origin is accepted too (local mocks). */
 function allowedSource(ctx: WorkerContext, raw: unknown): URL {
-  if (typeof raw !== "string" || raw.length > 4096) throw new HttpError(400, "'url' must be a URL string");
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new HttpError(400, "'url' is not a valid URL");
-  }
-  const aliyun = url.protocol === "https:" && (url.hostname === "aliyuncs.com" || url.hostname.endsWith(".aliyuncs.com"));
-  const savedOrigin = modelStudioAuth(ctx)?.origin;
-  if (!aliyun && url.origin !== savedOrigin) throw new HttpError(400, "'url' must be an https Alibaba Cloud (*.aliyuncs.com) result URL");
-  if (url.username || url.password) throw new HttpError(400, "'url' must not carry credentials");
-  return url;
+  return allowedResultUrl(raw, modelStudioAuth(ctx)?.origin);
 }
 
 /** POST /canvas/local/save `{url, run, name}` -> `{path, file, bytes}`. */

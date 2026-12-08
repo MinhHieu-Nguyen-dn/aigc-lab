@@ -2,8 +2,9 @@
  * Static file serving:
  *  - `/files/*` -> images/projects/** and images/translations/** only (read-only, traversal-safe;
  *    never the DB or credential files). Single byte ranges are honoured so result videos can seek.
- *  - everything else non-API -> public/ with an index.html fallback for extensionless SPA paths
- *    (deep links such as /projects/:pid/tasks/:tid). /api, /files and /canvas are never shadowed.
+ *  - everything else non-API -> public/ with an index.html fallback only for the client route
+ *    shapes (deep links such as /projects/:pid/tasks/:tid; see spa-paths). /api, /files and
+ *    /canvas are never shadowed; extensionless typos are real 404s.
  */
 import { statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";

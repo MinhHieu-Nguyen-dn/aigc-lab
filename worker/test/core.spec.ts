@@ -45,6 +45,20 @@ describe("SPA routing", () => {
     const missing = await SELF.fetch("https://example.com/api/nope", { headers: { cookie } });
     expect(missing.status).toBe(404);
   });
+
+  it("answers the shell only for real client route shapes; typos are JSON 404s", async () => {
+    const cookie = await login();
+    for (const path of ["/history/", "/projects/p_x/", "/projects/p_x/tasks/t_y"]) {
+      const res = await SELF.fetch(`https://example.com${path}`, { headers: { cookie } });
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("content-type"), path).toContain("text/html");
+    }
+    for (const path of ["/some-typo", "/nope/deep", "/settings/extra", "/tools/unknown", "/projects", "/projekts/p_x", "/projects/p/tasks/t/runs/r/extra"]) {
+      const res = await SELF.fetch(`https://example.com${path}`, { headers: { cookie } });
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("content-type"), path).toContain("application/json");
+    }
+  });
 });
 
 describe("projects, tasks, catalog", () => {

@@ -1,7 +1,7 @@
 /**
  * Writes into an ad canvas run folder:
  *  - save:      downloads a generated image/video (Model Studio OSS result URL) into the run;
- *               only https *.aliyuncs.com or the saved endpoint's origin, no redirects, size-capped;
+ *               only https OSS result hosts or the saved endpoint's origin, no redirects, size-capped;
  *  - save-json: stores the run recording (run.json) or its gallery card (meta.json);
  *  - upload:    sends a run file to Model Studio temporary storage (oss://) with the saved key.
  */
@@ -12,6 +12,9 @@ import { HttpError } from "./http-utils.ts";
 import { enginePath, requireFileName, requireRunId, runFile, runFolder } from "./canvas-paths.ts";
 import { canvasCredentials, requireCanvasCredentials } from "./canvas-model-studio-proxy.ts";
 import { fetchPolicy, uploadFile } from "./video-media-uploader.ts";
+import { allowedResultUrl } from "./canvas-run-policy.ts";
+
+export { MAX_RECORDING_BYTES } from "./canvas-run-policy.ts";
 
 const MEDIA = /\.(png|jpe?g|webp|mp4)$/i;
 const RECORDING_NAMES = new Set(["run.json", "meta.json"]);
@@ -21,19 +24,8 @@ const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4" };
 
 /** Result URLs come from Alibaba Cloud OSS; the saved endpoint's own origin is accepted too (local mocks). */
-function allowedSource(ctx: AppContext, raw: unknown): URL {
-  if (typeof raw !== "string" || raw.length > 4096) throw new HttpError(400, "'url' must be a URL string");
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new HttpError(400, "'url' is not a valid URL");
-  }
-  const aliyun = url.protocol === "https:" && (url.hostname === "aliyuncs.com" || url.hostname.endsWith(".aliyuncs.com"));
-  const savedOrigin = canvasCredentials(ctx)?.origin;
-  if (!aliyun && url.origin !== savedOrigin) throw new HttpError(400, "'url' must be an https Alibaba Cloud (*.aliyuncs.com) result URL");
-  if (url.username || url.password) throw new HttpError(400, "'url' must not carry credentials");
-  return url;
+export function allowedSource(ctx: AppContext, raw: unknown): URL {
+  return allowedResultUrl(raw, canvasCredentials(ctx)?.origin);
 }
 
 /** POST /canvas/local/save `{url, run, name}` -> `{path, file, bytes}`. */
@@ -61,7 +53,8 @@ export async function saveFromUrl(ctx: AppContext, body: Record<string, unknown>
     for (let r = await reader.read(); !r.done; r = await reader.read()) {
       bytes += r.value.byteLength;
       if (bytes > MAX_DOWNLOAD_BYTES) throw new HttpError(413, "File is larger than 300 MB");
-      writer.write(r.value);
+      // Await each write so a slow disk applies backpressure instead of buffering the whole file.
+      await writer.write(r.value);
     }
     await writer.end();
     renameSync(part, target);

@@ -12,12 +12,12 @@
  * Slow calls (model streams, downloads, ffmpeg) lift Bun's idle timeout through `keepAlive`.
  */
 import type { AppContext } from "../app-context.ts";
-import { errorResponse, HttpError, json, readJsonObject } from "../http-utils.ts";
+import { errorResponse, HttpError, json, readJsonObject, readJsonObjectCapped } from "../http-utils.ts";
 import { Router } from "../router.ts";
 import { ffmpegVersion } from "../canvas-ffmpeg-runner.ts";
 import { mergeClips, splitClip } from "../canvas-media-edit.ts";
 import { canvasCredentials, proxyModelStudio } from "../canvas-model-studio-proxy.ts";
-import { saveFromUrl, saveRecording, uploadToTemporaryStorage } from "../canvas-run-files.ts";
+import { MAX_RECORDING_BYTES, saveFromUrl, saveRecording, uploadToTemporaryStorage } from "../canvas-run-files.ts";
 import { listCanvasRuns, serveCanvasOutput, serveCanvasStatic } from "../canvas-run-gallery.ts";
 
 /** Disables the server idle timeout for one request (long upstream calls and ffmpeg runs). */
@@ -37,7 +37,7 @@ export function registerCanvasRoutes(router: Router, keepAlive: KeepAlive): Rout
       return json(await saveFromUrl(ctx, await readJsonObject(req), req.signal));
     })
     .add("POST", "/canvas/local/save-json", async (req, _p, ctx) =>
-      json(saveRecording(ctx, new URL(req.url).searchParams, await readJsonObject(req))))
+      json(saveRecording(ctx, new URL(req.url).searchParams, await readJsonObjectCapped(req, MAX_RECORDING_BYTES))))
     .add("POST", "/canvas/local/split", async (req, _p, ctx) => {
       keepAlive(req);
       return json(await splitClip(ctx.imagesDir, await readJsonObject(req)));
@@ -50,7 +50,7 @@ export function registerCanvasRoutes(router: Router, keepAlive: KeepAlive): Rout
       keepAlive(req);
       return json(await uploadToTemporaryStorage(ctx, await readJsonObject(req)));
     })
-    .add("GET", "/canvas/api/runs", (_req, _p, ctx) => json(listCanvasRuns(ctx)))
+    .add("GET", "/canvas/api/runs", async (_req, _p, ctx) => json(await listCanvasRuns(ctx)))
     .add("GET", "/canvas/output/:run/:file", (req, p, ctx) => serveCanvasOutput(ctx, p.run!, p.file!, req.headers.get("range")));
 }
 

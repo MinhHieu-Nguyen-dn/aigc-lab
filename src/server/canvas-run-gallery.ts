@@ -1,58 +1,80 @@
 /**
  * Read side of the ad canvas:
- *  - the run registry for the gallery/presenter, built from `<imagesDir>/canvas/<runId>/` on every
- *    request (meta.json when valid, otherwise a card derived from run.json);
+ *  - the run registry for the gallery/presenter, built from `<imagesDir>/canvas/<runId>/`
+ *    (meta.json when valid, otherwise a card derived from run.json; size caps and the bare-card
+ *    fallback live in the shared canvas-run-cards module). Cards are cached per run and re-read
+ *    only when the files change, so a large recording never blocks every request;
  *  - `/canvas/output/<runId>/<file>` with single byte-range support so videos seek;
  *  - the static pages under `public/canvas/` (`/canvas/`, `/canvas/presenter`, `/canvas/demos`).
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { AppContext } from "./app-context.ts";
-import { errorResponse, isRecord } from "./http-utils.ts";
-import { cardFromMeta, cardFromRun, type CanvasRunCard } from "./canvas-run-cards.ts";
+import { errorResponse } from "./http-utils.ts";
+import { runCardFromFiles, type CanvasRunCard } from "./canvas-run-cards.ts";
 
 export type { CanvasRunCard } from "./canvas-run-cards.ts";
 import { canvasRoot, isFileName, isRunId, runFile } from "./canvas-paths.ts";
 import { safeResolve } from "./paths.ts";
 
-function readJson(path: string): unknown {
+async function readJson(path: string): Promise<unknown> {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(await readFile(path, "utf8"));
   } catch {
     return null;
   }
 }
 
-function mtimeMs(path: string): number {
+interface FileStat { mtimeMs: number; size: number }
+
+async function statOf(path: string): Promise<FileStat | null> {
   try {
-    return statSync(path).mtimeMs;
+    const s = await stat(path);
+    return s.isFile() ? { mtimeMs: s.mtimeMs, size: s.size } : null;
   } catch {
-    return 0;
+    return null;
   }
 }
 
+/** Card cache per data dir + run, invalidated by the run.json/meta.json mtimes and sizes. */
+const cardCache = new Map<string, { key: string; card: CanvasRunCard }>();
+
 /** GET /canvas/api/runs -> `{runs: CanvasRunCard[]}`, newest first. */
-export function listCanvasRuns(ctx: AppContext): { runs: CanvasRunCard[] } {
+export async function listCanvasRuns(ctx: AppContext): Promise<{ runs: CanvasRunCard[] }> {
   let names: string[];
   try {
-    names = readdirSync(canvasRoot(ctx.imagesDir));
+    names = await readdir(canvasRoot(ctx.imagesDir));
   } catch {
     return { runs: [] };
   }
   const runs: CanvasRunCard[] = [];
+  const seen = new Set<string>();
   for (const runId of names.filter(isRunId)) {
-    const runPath = runFile(ctx.imagesDir, runId, "run.json");
-    const metaPath = runFile(ctx.imagesDir, runId, "meta.json");
     // run.json is what the gallery and presenter replay; a folder without it is not listed
-    const fallbackAt = mtimeMs(runPath);
-    if (!fallbackAt) continue;
-    const meta = readJson(metaPath);
-    if (isRecord(meta) && meta.runId === runId) runs.push(cardFromMeta(runId, meta, fallbackAt));
-    else {
-      const run = readJson(runPath);
-      if (isRecord(run)) runs.push(cardFromRun(runId, run, fallbackAt));
+    const runStat = await statOf(runFile(ctx.imagesDir, runId, "run.json"));
+    if (!runStat) continue;
+    const metaStat = await statOf(runFile(ctx.imagesDir, runId, "meta.json"));
+    const cacheKey = `${ctx.imagesDir}\u0000${runId}`;
+    seen.add(cacheKey);
+    const key = `${runStat.mtimeMs}:${runStat.size}:${metaStat?.mtimeMs ?? 0}:${metaStat?.size ?? 0}`;
+    const hit = cardCache.get(cacheKey);
+    if (hit && hit.key === key) {
+      runs.push(hit.card);
+      continue;
     }
+    const card = await runCardFromFiles({
+      runId, runSize: runStat.size, fallbackAt: runStat.mtimeMs, metaSize: metaStat?.size ?? null,
+      readMeta: () => readJson(runFile(ctx.imagesDir, runId, "meta.json")),
+      readRun: () => readJson(runFile(ctx.imagesDir, runId, "run.json")),
+    });
+    if (!card) continue;
+    cardCache.set(cacheKey, { key, card });
+    runs.push(card);
   }
+  // Drop cards of runs that were deleted from this data dir.
+  const prefix = `${ctx.imagesDir}\u0000`;
+  for (const k of cardCache.keys()) if (k.startsWith(prefix) && !seen.has(k)) cardCache.delete(k);
   runs.sort((a, b) => b.savedAt - a.savedAt);
   return { runs };
 }

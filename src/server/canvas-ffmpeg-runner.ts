@@ -6,7 +6,7 @@
 import { HttpError } from "./http-utils.ts";
 
 const VERSION_TIMEOUT_MS = 10_000;
-const PROBE_TIMEOUT_MS = 30_000;
+export const PROBE_TIMEOUT_MS = 30_000;
 export const FFMPEG_TIMEOUT_MS = 10 * 60_000;
 
 interface ProcResult {
@@ -74,10 +74,10 @@ export interface MediaInfo {
 }
 
 /** Duration, first video stream size and whether an audio stream exists. */
-export async function probeMedia(path: string): Promise<MediaInfo> {
+export async function probeMedia(path: string, timeoutMs = PROBE_TIMEOUT_MS): Promise<MediaInfo> {
   const r = await runProcess(
     ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", path],
-    PROBE_TIMEOUT_MS,
+    timeoutMs,
   );
   if (r.code !== 0) throw new HttpError(500, `ffprobe failed: ${r.stderr.trim().slice(0, 300) || `exit ${r.code}`}`);
   let data: { format?: { duration?: string }; streams?: { codec_type?: string; width?: number; height?: number }[] };

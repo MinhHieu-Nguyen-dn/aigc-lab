@@ -1,6 +1,7 @@
 /**
  * Gallery card builders for recorded canvas runs (pure): meta.json when valid, otherwise a card
- * derived from run.json. Shared by the Bun gallery and the Cloudflare Worker R2 gallery.
+ * derived from run.json, with size caps so one huge recording cannot stall the gallery.
+ * Shared by the Bun gallery (file sizes) and the Cloudflare Worker R2 gallery (object sizes).
  */
 import { isRecord } from "./http-utils.ts";
 
@@ -19,6 +20,10 @@ export interface CanvasRunCard {
 }
 
 const MAX_THUMB_CHARS = 400_000;
+/** meta.json carries a small thumbnail; anything bigger is not a gallery card. */
+export const MAX_META_BYTES = 2 * 1024 * 1024;
+/** run.json fallback parsing is skipped above this size so one huge file cannot stall the gallery. */
+export const MAX_RUN_PARSE_BYTES = 8 * 1024 * 1024;
 const str = (v: unknown, max = 300): string => (typeof v === "string" ? v.slice(0, max) : "");
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -47,3 +52,33 @@ export function cardFromRun(runId: string, run: Record<string, unknown>, fallbac
   };
 }
 
+
+/** Minimal card for a run whose run.json is too large to parse for the gallery. */
+export function bareCard(runId: string, savedAt: number): CanvasRunCard {
+  return { runId, title: runId, product: "", savedAt, complete: false, totalMs: 0, cost: null, video: "", mode: "", lang: "en", thumb: null };
+}
+
+/** Inputs for the shared card decision: sizes come from stat (Bun) or R2 head/list (Worker). */
+export interface RunCardSources {
+  runId: string;
+  runSize: number;
+  fallbackAt: number;
+  metaSize: number | null;
+  readMeta: () => Promise<unknown>;
+  readRun: () => Promise<unknown>;
+}
+
+/**
+ * The one card decision both galleries use: meta.json wins when present, small enough and valid;
+ * an oversized run.json is listed with a bare card instead of being parsed; otherwise the card is
+ * derived from run.json. Readers return null when the file is missing or unreadable.
+ */
+export async function runCardFromFiles(s: RunCardSources): Promise<CanvasRunCard | null> {
+  if (s.metaSize !== null && s.metaSize <= MAX_META_BYTES) {
+    const meta = await s.readMeta();
+    if (isRecord(meta) && meta.runId === s.runId) return cardFromMeta(s.runId, meta, s.fallbackAt);
+  }
+  if (s.runSize > MAX_RUN_PARSE_BYTES) return bareCard(s.runId, s.fallbackAt);
+  const run = await s.readRun();
+  return isRecord(run) ? cardFromRun(s.runId, run, s.fallbackAt) : null;
+}

@@ -27,6 +27,14 @@ describe("SPA fallback", () => {
     }
   });
 
+  test("paths outside the client route shapes are real 404s", async () => {
+    for (const path of ["/projekts/p_1", "/settings/extra", "/tools/unknown", "/projects", "/projects/p_1/tasks/t_2/runs/r_3/extra", "/some-typo"]) {
+      const res = await get(path);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("content-type") ?? "").toContain("application/json");
+    }
+  });
+
   test("unknown API paths stay JSON 404s", async () => {
     const res = await get("/api/unknown");
     expect(res.status).toBe(404);

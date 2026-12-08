@@ -12,13 +12,14 @@
  *   GET  /canvas/, presenter, demos and assets via the ASSETS binding
  */
 import { Router } from "../../../src/server/router.ts";
-import { errorResponse, HttpError, json, readJsonObject } from "../lib/http.ts";
+import { errorResponse, HttpError, json, readJsonObject, readJsonObjectCapped } from "../lib/http.ts";
 import { modelStudioAuth, type WorkerContext } from "../context.ts";
 import { saveFromUrl, saveRecording } from "../canvas/save-run-files.ts";
 import { uploadToTemporaryStorage } from "../canvas/upload-run-file.ts";
 import { proxyModelStudio } from "../canvas/proxy-model-studio.ts";
 import { listCanvasRuns, serveCanvasOutput } from "../canvas/run-gallery.ts";
 import { serveCanvasStatic } from "../canvas/static-pages.ts";
+import { MAX_RECORDING_BYTES } from "../../../src/server/canvas-run-policy.ts";
 
 const PROXY_PREFIX = "/canvas/proxy/";
 const MAX_QUERY_CHARS = 2000;
@@ -34,7 +35,7 @@ export function createCanvasHandler(): (req: Request, pathname: string, ctx: Wor
     })
     .add("POST", "/canvas/local/save", async (req, _p, ctx) => json(await saveFromUrl(ctx, await readJsonObject(req), req.signal)))
     .add("POST", "/canvas/local/save-json", async (req, _p, ctx) =>
-      json(await saveRecording(ctx, new URL(req.url).searchParams, await readJsonObject(req))))
+      json(await saveRecording(ctx, new URL(req.url).searchParams, await readJsonObjectCapped(req, MAX_RECORDING_BYTES))))
     .add("POST", "/canvas/local/split", () => errorResponse(501, FFMPEG_DISABLED))
     .add("POST", "/canvas/local/merge", () => errorResponse(501, FFMPEG_DISABLED))
     .add("POST", "/canvas/local/upload", async (req, _p, ctx) => json(await uploadToTemporaryStorage(ctx, await readJsonObject(req))))

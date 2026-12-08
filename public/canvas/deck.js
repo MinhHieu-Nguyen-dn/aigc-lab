@@ -281,7 +281,7 @@ const SLIDES = {
       return `
       <div class="kicker">${L('Result', 'Kết quả')}</div>
       <div class="result ${wide ? 'wide' : ''}">
-        <div class="res-in bd">${photo ? `<img src="${photo}" alt="">` : ''}<span>${L('Input: one product photo', 'Input: một ảnh sản phẩm')}</span><p>“${esc(st.brief?.direction || '')}”</p></div>
+        <div class="res-in bd">${photo ? `<img src="${esc(photo)}" alt="">` : ''}<span>${L('Input: one product photo', 'Input: một ảnh sản phẩm')}</span><p>“${esc(st.brief?.direction || '')}”</p></div>
         <div class="res-arrow bd">${icon('arrow', 44)}</div>
         <div class="res-video bd"><video src="${esc(mediaUrl(r.path, st.final.finishedAt))}" controls playsinline preload="auto"></video></div>
         <div class="res-meta bd">
@@ -289,7 +289,7 @@ const SLIDES = {
           ${d.logline ? `<p class="lead">${esc(d.logline)}</p>` : ''}
           <div class="stats">
             <div><b>${parseFloat(r.duration).toFixed(1)}s</b><span>${L('Length', 'Độ dài')}</span></div>
-            <div><b>${r.width}×${r.height}</b><span>${L('Resolution', 'Độ phân giải')}</span></div>
+            <div><b>${esc(r.width)}×${esc(r.height)}</b><span>${L('Resolution', 'Độ phân giải')}</span></div>
             <div><b>${fmtDur(tot.ms)}</b><span>${L('Production time (sum of steps)', 'Thời gian sản xuất (tổng các bước)')}</span></div>
             <div><b>${fmtVnd(tot.cost) || t('na')}</b><span>${L('Est. cost (list price)', 'Chi phí ước tính (giá niêm yết)')}</span></div>
           </div>
@@ -582,7 +582,8 @@ async function dkStart() {
     try {
       const r = await fetch(`/canvas/output/${encodeURIComponent(pick)}/run.json`, { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      DK.rec = await r.json();
+      DK.rec = wcSanitizeRecording(await r.json());
+      if (!DK.rec) throw new Error('invalid recording');
     } catch (e) { toast(`${t('loadFail')}: ${e.message}`, 'bad'); return; }
   }
   // keep the share views and the navbar picker on the run the presentation actually uses

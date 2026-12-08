@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createCanvasHandler } from "../src/routes/canvas.ts";
 import type { WorkerContext } from "../src/context.ts";
 import { login } from "./helpers.ts";
+import { MAX_RECORDING_BYTES } from "../../src/server/canvas-run-policy.ts";
 
 const handle = createCanvasHandler();
 const testEnv = env as unknown as Env;
@@ -74,6 +75,12 @@ describe("recordings and output", () => {
     expect((await call("/canvas/output/bad-run/run.json")).status).toBe(404);
   });
 
+  it("refuses recording bodies over the shared 5 MB cap", async () => {
+    const big = { blob: "x".repeat(MAX_RECORDING_BYTES) };
+    const res = await post(`/canvas/local/save-json?run=${RUN}&name=run.json`, big);
+    expect(res.status).toBe(413);
+  });
+
   it("rejects a mismatched meta runId and non-recording names", async () => {
     expect((await post(`/canvas/local/save-json?run=${RUN}&name=meta.json`, { runId: "run-20260102-000000" })).status).toBe(400);
     expect((await post(`/canvas/local/save-json?run=${RUN}&name=evil.json`, {})).status).toBe(400);
@@ -103,6 +110,20 @@ describe("gallery", () => {
   });
 });
 
+describe("gallery size caps", () => {
+  it("lists a huge run.json with a bare card and skips an oversized meta.json", async () => {
+    const huge = "run-20260103-000000";
+    await testEnv.MEDIA.put(`assets/canvas/${huge}/run.json`, JSON.stringify({ pad: "z".repeat(8 * 1024 * 1024 + 16) }));
+    const bigMeta = "run-20260104-000000";
+    await testEnv.MEDIA.put(`assets/canvas/${bigMeta}/run.json`, JSON.stringify({ brief: { product: "Big meta" }, concept: { data: { title: "From run" } } }));
+    await testEnv.MEDIA.put(`assets/canvas/${bigMeta}/meta.json`, JSON.stringify({ runId: bigMeta, title: "Huge meta", pad: "m".repeat(2 * 1024 * 1024) }));
+    const res = await call("/canvas/api/runs");
+    const { runs } = await res.json() as { runs: { runId: string; title: string; complete: boolean; thumb: string | null }[] };
+    expect(runs.find((r) => r.runId === huge)).toMatchObject({ title: huge, complete: false, thumb: null });
+    expect(runs.find((r) => r.runId === bigMeta)).toMatchObject({ title: "From run" });
+  });
+});
+
 describe("save (download into R2)", () => {
   it("streams an allowed result URL into the run and reports the byte count", async () => {
     fetchMock.get("https://mock.modelstudio").intercept({ path: "/result.png", method: "GET" }).reply(200, "hello");
@@ -125,6 +146,13 @@ describe("save (download into R2)", () => {
     expect((await post("/canvas/local/save", { url: "https://evil.example.com/x.png", run: RUN, name: "x.png" })).status).toBe(400);
     expect((await post("/canvas/local/save", { url: "https://mock.modelstudio/x.png", run: RUN, name: "../x.png" })).status).toBe(400);
   });
+
+  it("refuses non-OSS aliyuncs hosts and plain http (shared OSS allowlist)", async () => {
+    for (const url of [
+      "https://ecs.aliyuncs.com/x.png", "https://aliyuncs.com/x.png", "https://ram.aliyuncs.com/x.png",
+      "http://bucket.oss-cn-hangzhou.aliyuncs.com/x.png", "https://user:pw@x.oss-cn-beijing.aliyuncs.com/a.png",
+    ]) expect((await post("/canvas/local/save", { url, run: RUN, name: "x.png" })).status, url).toBe(400);
+  });
 });
 
 describe("proxy", () => {
@@ -134,6 +162,27 @@ describe("proxy", () => {
     const bad = await call("/canvas/proxy/api/v1/models", { method: "POST", headers: { "content-type": "text/plain" }, body: "x" });
     expect(bad.status).toBe(415);
     expect((await call("/canvas/proxy/api/v1/models", { method: "PUT" })).status).toBe(405);
+  });
+
+  it("forwards only the exact canvas call paths, not whole subtrees", async () => {
+    for (const path of [
+      "/canvas/proxy/compatible-mode/v1/files",
+      "/canvas/proxy/compatible-mode/v1/chat/completions/x",
+      "/canvas/proxy/api/v1/services/aigc/text-generation/generation",
+      "/canvas/proxy/api/v1/services/aigc/video-generation/video-synthesis/extra",
+      "/canvas/proxy/api/v1/tasks/a/b",
+      "/canvas/proxy/compatible-mode/v1//models",
+    ]) expect((await call(path)).status, path).toBe(403);
+  });
+
+  it("accepts the exact chat completions path with a JSON body", async () => {
+    fetchMock.get("https://mock.modelstudio")
+      .intercept({ path: "/compatible-mode/v1/chat/completions", method: "POST" }).reply(200, "ok");
+    const res = await call("/canvas/proxy/compatible-mode/v1/chat/completions", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "qwen", messages: [] }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("ok");
   });
 
   it("adds the key upstream, forwards the query and scrubs the key from the body", async () => {

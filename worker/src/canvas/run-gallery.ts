@@ -2,13 +2,15 @@
  * Read side of the ad canvas on R2:
  *  - the run registry for /canvas/demos and the presenter, grouped from `assets/canvas/`
  *    (live runs) and `demos/` (seeded recordings); run.json is required, meta.json wins
- *    when valid, and the object's uploaded timestamp is the savedAt fallback;
+ *    when valid, and the object's uploaded timestamp is the savedAt fallback. Card fields,
+ *    size caps and the bare-card fallback come from the shared canvas-run-cards module,
+ *    with object sizes from R2 head;
  *  - /canvas/output/<run>/<file> with byte ranges (videos seek), live copy first.
  */
-import { errorResponse, isRecord } from "../lib/http.ts";
+import { errorResponse } from "../lib/http.ts";
 import { ASSETS_PREFIX, DEMOS_PREFIX, listKeys, serveR2 } from "../lib/r2.ts";
 import { CANVAS_DIR_NAME, isFileName, isRunId } from "../../../src/server/canvas-names.ts";
-import { cardFromMeta, cardFromRun, type CanvasRunCard } from "../../../src/server/canvas-run-cards.ts";
+import { runCardFromFiles, type CanvasRunCard } from "../../../src/server/canvas-run-cards.ts";
 import { demoRunKey, liveRunKey } from "./run-keys.ts";
 
 const LIVE_PREFIX = `${ASSETS_PREFIX}${CANVAS_DIR_NAME}/`;
@@ -53,14 +55,14 @@ export async function listCanvasRuns(media: R2Bucket): Promise<{ runs: CanvasRun
     const keyOf = useLive ? liveRunKey : demoRunKey;
     const head = await media.head(keyOf(runId, "run.json"));
     if (!head) continue;
-    const fallbackAt = head.uploaded.getTime();
-    const meta = files.has("meta.json") ? await readJson(media, keyOf(runId, "meta.json")) : null;
-    if (isRecord(meta) && meta.runId === runId) {
-      runs.push(cardFromMeta(runId, meta, fallbackAt));
-      continue;
-    }
-    const run = await readJson(media, keyOf(runId, "run.json"));
-    if (isRecord(run)) runs.push(cardFromRun(runId, run, fallbackAt));
+    // Object sizes drive the same caps the Bun gallery applies from file stats.
+    const metaHead = files.has("meta.json") ? await media.head(keyOf(runId, "meta.json")) : null;
+    const card = await runCardFromFiles({
+      runId, runSize: head.size, fallbackAt: head.uploaded.getTime(), metaSize: metaHead?.size ?? null,
+      readMeta: () => readJson(media, keyOf(runId, "meta.json")),
+      readRun: () => readJson(media, keyOf(runId, "run.json")),
+    });
+    if (card) runs.push(card);
   }
   runs.sort((a, b) => b.savedAt - a.savedAt);
   return { runs };

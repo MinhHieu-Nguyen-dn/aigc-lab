@@ -29,6 +29,6 @@ function showNote(text) {
   const pick = runs.find(r => r.runId === want) || runs.find(r => r.complete) || runs[0];
   window.WC_MODE = 'presenter';
   window.WC_SHARE = { run: pick.runId, runs };
-  loadScripts(['app.js', 'deck.js']);
+  loadScripts(['recording-sanitizer.js', 'app.js', 'deck.js']);
 })();
 })();

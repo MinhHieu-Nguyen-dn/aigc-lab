@@ -71,6 +71,7 @@ async function openDemo(runId, view) {
   document.body.classList.add('wc-viewer');
   window.WC_MODE = 'presenter';
   window.WC_SHARE = { run: runId, runs: REG.runs, view: view === 'result' ? 'result' : 'replay' };
+  await loadScript('recording-sanitizer.js');
   await loadScript('app.js');
   const actions = document.querySelector('.topbar .actions');
   if (actions && !$('#btnDemos')) {

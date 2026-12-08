@@ -3,10 +3,12 @@
  * the streaming secret scrubber. Shared by the Bun proxy and the Cloudflare Worker proxy;
  * no Bun, node or filesystem dependencies.
  */
-/** Paths the canvas calls: chat/models (OpenAI-compatible), generation services, tasks, catalog, uploads. */
+/** Exact paths the canvas calls: chat/models (OpenAI-compatible), generation, tasks, catalog, uploads. */
 export const ALLOWED_PATHS: RegExp[] = [
-  /^\/compatible-mode\/v1\/[A-Za-z0-9._/-]+$/,
-  /^\/api\/v1\/services\/aigc\/[A-Za-z0-9._/-]+$/,
+  /^\/compatible-mode\/v1\/chat\/completions$/,
+  /^\/compatible-mode\/v1\/models$/,
+  /^\/api\/v1\/services\/aigc\/multimodal-generation\/generation$/,
+  /^\/api\/v1\/services\/aigc\/video-generation\/video-synthesis$/,
   /^\/api\/v1\/tasks\/[A-Za-z0-9_-]+$/,
   /^\/api\/v1\/models$/,
   /^\/api\/v1\/uploads$/,

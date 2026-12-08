@@ -1,7 +1,7 @@
 /**
  * Worker entry: password gate first (covers assets and API alike), then API routes, /files
- * from R2, the ad canvas, and Workers Static Assets with an index.html SPA fallback for
- * extensionless non-/api, non-/files, non-/canvas paths. The scheduled handler (cron) advances
+ * from R2, the ad canvas, and Workers Static Assets with an index.html SPA fallback only for
+ * the client route shapes (shared spa-paths). The scheduled handler (cron) advances
  * async video tasks and unfinished runs.
  */
 import { Router } from "../../src/server/router.ts";
