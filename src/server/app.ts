@@ -18,7 +18,7 @@ import { registerProjectTaskRoutes } from "./routes/project-task-routes.ts";
 import { registerRefRoutes } from "./routes/ref-routes.ts";
 import { registerAidgeTranslationRoutes } from "./routes/aidge-translation-routes.ts";
 import { serveImagesFile, servePublic } from "./static-files.ts";
-import { DEFAULT_POLL_INTERVAL_MS, recoverTranslationJobs, stopTranslationPolling } from "./translation-video-poller.ts";
+import { DEFAULT_POLL_INTERVAL_MS, recoverTranslationJobs, stopTranslationPolling } from "./translation-task-poller.ts";
 import { DEFAULT_VIDEO_POLL_INTERVAL_MS, resumeVideoPolling, stopVideoPolling } from "./video-task-poller.ts";
 import { registerLeaderboardRoutes } from "./routes/leaderboard-routes.ts";
 import { registerCapabilitiesRoutes } from "./routes/capabilities-routes.ts";
@@ -109,7 +109,7 @@ export function startApp(opts: AppOptions): RunningApp {
     server,
     url: `http://127.0.0.1:${server.port}`,
     async stop() {
-      // Async video jobs (translation and generation) keep their task id and resume polling on the next start.
+      // Async jobs (translation and video generation) keep their task id and resume polling on the next start.
       stopTranslationPolling(ctx);
       stopVideoPolling(ctx);
       await Promise.allSettled([...ctx.pendingRuns]);

@@ -20,8 +20,9 @@ Details behind the [README](../README.md).
 - **Compare view** (image and video runs): a sortable stats table with the fastest and cheapest results highlighted; focus mode for 2–4 results side by side with synced play, seek, restart and mute; blind mode that hides model names as "Model A/B/…" until you reveal them; like/dislike on images and videos.
 - **Leaderboard**: per-model like rate, failure rate, average latency and average cost for image or video runs, scoped to all projects, the current project or the current task.
 - **Translation tools** (sidebar **Tools** group, backed by Alibaba Cloud Aidge):
-  - **Image Translation** (Aidge ImageTranslationPro): synchronous, with a before/after comparison of the original and translated image.
-  - **Video Translation** (Aidge VideoTranslation): asynchronous; the server polls for the result and resumes polling after a restart.
+  - **Image Translation** (Aidge ImageTranslationPro): asynchronous, with a before/after comparison of the original and translated image. The Cloudflare Worker build still calls it synchronously.
+  - **Video Translation** (Aidge VideoTranslation): asynchronous.
+  - For both, the server polls for the result and resumes polling after a restart ([src/server/translation-task-poller.ts](../src/server/translation-task-poller.ts)).
   - `POST /api/translations/image` and `/api/translations/video` accept an optional `model` key naming a translation model of that kind; without it, the first one is used ([src/server/translation-job-service.ts](../src/server/translation-job-service.ts)).
   - Results are downloaded to `images/translations/<jobId>/` (served under `/files/translations/…`), so they outlive Aidge's expiring links. Inputs must be **public URLs**: Aidge downloads them itself and cannot reach `localhost`.
 - **Ad canvas** (sidebar **Tools** → **Ad canvas**, `/canvas/`): a node canvas that turns a product brief into a finished video ad (concept → assets → storyboard → shots → edit → final cut).

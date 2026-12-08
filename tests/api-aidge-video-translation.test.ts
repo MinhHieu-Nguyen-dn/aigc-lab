@@ -130,6 +130,18 @@ describe("video translation", () => {
     h.aidge.state.inProgressPolls = 0;
   });
 
+  test("a task that finished while the job was past the maximum age is still collected", async () => {
+    h.aidge.state.inProgressPolls = 1_000_000;
+    const res = await h.api("POST", "/api/translations/video", body());
+    // No await between these two: the first query that sees the old job also sees the finished task,
+    // as when the server was off while Aidge completed it.
+    h.app.ctx.db.query("UPDATE translation_jobs SET created_at = ? WHERE id = ?").run(new Date(Date.now() - 24 * 3_600_000).toISOString(), res.data.id);
+    h.aidge.state.inProgressPolls = 0;
+    const job = await waitForTranslation(h, res.data.id);
+    expect(job.status).toBe("done");
+    expect(job.result.videoUrl).toBe(`/files/translations/${job.id}/video.mp4`);
+  });
+
   test("DELETE removes the job folder and stops polling", async () => {
     h.aidge.state.inProgressPolls = 1_000_000;
     const running = await h.api("POST", "/api/translations/video", body());
