@@ -13,6 +13,13 @@ import type { RunJson } from "../../src/server/run-store.ts";
 
 export { MOCK_GOOD_KEY, solidPng };
 
+// Aidge settings from the outer shell must never reach the app under test (tests set them explicitly).
+delete process.env.AIDGE_API_KEY;
+delete process.env.AIDGE_ENDPOINT;
+
+/** Fast Aidge video polling for tests (production default is 10s). */
+export const TEST_POLL_INTERVAL_MS = 30;
+
 export type Mock = ReturnType<typeof startMockModelStudio>;
 
 export interface Harness {
@@ -45,7 +52,7 @@ export async function createHarness(): Promise<Harness> {
 
   const h: Harness = {
     mock,
-    app: startApp({ port: 0, imagesDir, publicDir }),
+    app: startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS }),
     imagesDir,
     publicDir,
     responses,
@@ -78,7 +85,7 @@ export async function createHarness(): Promise<Harness> {
     },
     async restart() {
       await h.app.stop();
-      h.app = startApp({ port: 0, imagesDir, publicDir });
+      h.app = startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS });
     },
     async close() {
       await h.app.stop();

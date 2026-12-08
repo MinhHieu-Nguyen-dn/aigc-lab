@@ -4,7 +4,7 @@
 
 Studio chạy local để so sánh các mô hình tạo ảnh cạnh nhau. Viết một prompt, chọn nhiều mô hình, rồi xem ảnh của từng mô hình cùng latency, kích thước, usage và chi phí ước tính. Hiện tại hỗ trợ các mô hình Qwen Image trên [Alibaba Cloud Model Studio](https://www.alibabacloud.com/help/en/model-studio/); các nhà cung cấp khác (OpenAI GPT Image, v.v.) nằm trong [roadmap](#roadmap).
 
-Mọi thứ chạy trên máy bạn: server Bun chỉ lắng nghe `127.0.0.1`, một file SQLite, và giao diện JavaScript thuần, không cần build, không dùng CDN. Dữ liệu nằm trong `./images/` và không gửi đi đâu ngoài endpoint mô hình mà bạn cấu hình.
+Mọi thứ chạy trên máy bạn: server Bun chỉ lắng nghe `127.0.0.1`, một file SQLite, và giao diện JavaScript thuần, không cần build, không dùng CDN. Dữ liệu nằm trong `./images/` và không gửi đi đâu ngoài endpoint mô hình và endpoint Aidge mà bạn cấu hình.
 
 ![Một lần chạy so sánh ba mô hình Qwen Image, mỗi mô hình kèm latency, kích thước và chi phí](docs/screenshots/model-comparison.jpg)
 
@@ -17,6 +17,10 @@ Mọi thứ chạy trên máy bạn: server Bun chỉ lắng nghe `127.0.0.1`, m
 - **Ảnh tham chiếu có thứ tự** với `@` trong prompt, template chỉnh được (`image 1`, `image 2`, …) và bảng "View request" hiển thị đúng payload gửi đi.
 - **Catalog mô hình chỉnh được**: model id của API, giá mỗi ảnh, giới hạn ảnh tham chiếu, hỗ trợ negative prompt.
 - **History**: toàn bộ ảnh của mọi project, lọc theo project, task, model, prompt-extend và đánh giá; like/dislike (cũng bấm `l` / `k` trong trình xem); chuyển ảnh bằng phím mũi tên; tải một file ZIP chứa các ảnh đang lọc.
+- **Công cụ dịch** (nhóm **Tools** ở sidebar, dùng Alibaba Cloud Aidge):
+  - **Image Translation** (Aidge ImageTranslationPro): đồng bộ, có so sánh trước/sau giữa ảnh gốc và ảnh đã dịch.
+  - **Video Translation** (Aidge VideoTranslation): bất đồng bộ; server tự poll kết quả và tiếp tục poll sau khi khởi động lại.
+  - Kết quả được tải về `images/translations/<jobId>/` (phục vụ qua `/files/translations/…`), nên vẫn còn sau khi link của Aidge hết hạn. Input phải là **URL công khai**: Aidge tự tải file về và không truy cập được `localhost`.
 
 Catalog mặc định: Qwen Image 3.0, 3.0 Pro, 2.1 Pro và 2.1 Turbo. Sửa trong UI để thêm hoặc đổi tên mô hình.
 
@@ -43,6 +47,8 @@ bun run mock        # http://127.0.0.1:4199, API key: good-key
 
 Sau đó đặt endpoint là `http://127.0.0.1:4199`.
 
+Để dùng Image và Video Translation, thêm Aidge API key trong **Global settings** ở mục **Aidge credentials (Image & Video Translation)**. **Save & test** chạy một request kiểm tra không tốn phí trước khi bạn dịch.
+
 ## Cấu hình
 
 | Biến         | Mặc định   | Ý nghĩa                              |
@@ -50,21 +56,26 @@ Sau đó đặt endpoint là `http://127.0.0.1:4199`.
 | `PORT`       | `4173`     | Cổng trên `127.0.0.1`                |
 | `IMAGES_DIR` | `./images` | Nơi lưu toàn bộ dữ liệu              |
 | `PUBLIC_DIR` | `./public` | File giao diện được phục vụ cho UI   |
+| `AIDGE_API_KEY` | không có | Aidge key dùng khi chưa lưu key trong Global settings |
+| `AIDGE_ENDPOINT` | `https://aidge.ap-southeast-1.aliyuncs.com` | Endpoint Aidge dùng khi chưa lưu endpoint trong Global settings |
 
-Cấu trúc dữ liệu: `images/studio.db` (SQLite), `images/credentials.json` (mode `0600`), `images/projects/<project>/tasks/<task>/…` (ảnh tham chiếu và ảnh sinh ra).
+Cấu trúc dữ liệu: `images/studio.db` (SQLite), `images/credentials.json` và `images/aidge-credentials.json` (đều mode `0600`), `images/projects/<project>/tasks/<task>/…` (ảnh tham chiếu và ảnh sinh ra), `images/translations/<jobId>/…` (ảnh và video đã dịch).
 
 ## Phát triển
 
 ```bash
 bun test            # test API chạy với mock Model Studio trong cùng process
 bun run typecheck
+bun run mock:aidge  # mock Aidge tại http://127.0.0.1:4198, API key: good-aidge-key
 ```
+
+Để thử các công cụ dịch với mock, chạy app với `AIDGE_ENDPOINT=http://127.0.0.1:4198` (hoặc đặt endpoint đó trong Global settings). Các điều kiện gây lỗi của mock được liệt kê ở phần đầu [scripts/mock-aidge.ts](scripts/mock-aidge.ts).
 
 Code backend ở `src/server/`, frontend ở `public/`. Xem [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Lưu ý bảo mật
 
-Đây là công cụ local cho một người dùng, không phải dịch vụ hosting. Server chỉ lắng nghe loopback, từ chối `Host` và `Origin` lạ, và che API key trong mọi response. Key được lưu dạng văn bản thường trong `images/credentials.json` (chỉ bạn đọc được), nên đừng commit hay chia sẻ thư mục `images/`, và đừng mở cổng ra mạng. Cách báo lỗ hổng: xem [SECURITY.md](SECURITY.md).
+Đây là công cụ local cho một người dùng, không phải dịch vụ hosting. Server chỉ lắng nghe loopback, từ chối `Host` và `Origin` lạ, và che API key trong mọi response. Key được lưu dạng văn bản thường trong `images/credentials.json` và `images/aidge-credentials.json` (chỉ bạn đọc được), nên đừng commit hay chia sẻ thư mục `images/`, và đừng mở cổng ra mạng. Cách báo lỗ hổng: xem [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 

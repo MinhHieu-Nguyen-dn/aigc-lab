@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_refs_task ON refs(task_id);
 CREATE INDEX IF NOT EXISTS idx_runs_task ON runs(task_id);
+CREATE TABLE IF NOT EXISTS translation_jobs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('image', 'video')),
+  status TEXT NOT NULL, input TEXT NOT NULL, result TEXT, error TEXT,
+  upstream_task_id TEXT, request_id TEXT, request TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_translation_jobs_kind ON translation_jobs(kind, created_at);
 `;
 
 export function openDatabase(imagesDir: string): Database {

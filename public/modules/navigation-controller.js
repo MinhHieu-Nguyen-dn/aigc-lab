@@ -30,21 +30,25 @@ function resetTaskState() {
   state.selectedRunId = null;
 }
 
-export async function openSettings() {
+/** Views that are not tied to a project; each is remembered and restored on reload. */
+export const STANDALONE_VIEWS = ['settings', 'history', 'image-translation', 'video-translation'];
+
+/** Switch the main area to a standalone view (settings, history or a translation tool). */
+export async function openView(view) {
   await flushAutosave();
-  state.view = 'settings';
-  memory.setLastView({ view: 'settings', projectId: state.projectId });
+  const changed = state.view !== view;
+  state.view = view;
+  memory.setLastView({ view, projectId: state.projectId });
   emit('projects');
   emit('main');
+  // A new view starts at the top instead of inheriting the previous view's scroll offset.
+  if (changed) window.scrollTo(0, 0);
 }
 
-export async function openHistory() {
-  await flushAutosave();
-  state.view = 'history';
-  memory.setLastView({ view: 'history', projectId: state.projectId });
-  emit('projects');
-  emit('main');
-}
+export const openSettings = () => openView('settings');
+export const openHistory = () => openView('history');
+export const openImageTranslation = () => openView('image-translation');
+export const openVideoTranslation = () => openView('video-translation');
 
 /** Open a project and restore its last open task (or the first one). */
 export async function selectProject(projectId) {

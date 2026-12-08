@@ -9,35 +9,47 @@ import { flushAutosave } from './modules/task-autosave.js';
 import { renderSidebar } from './modules/sidebar-and-task-tabs.js';
 import { mountSettingsView, mountProjectView } from './modules/main-views.js';
 import { mountHistoryView } from './modules/history-view.js';
+import { mountImageTranslationView } from './modules/image-translation-view.js';
+import { mountVideoTranslationView } from './modules/video-translation-view.js';
 import {
-  loadCatalog, loadProjects, selectProject, openSettings, openHistory, createProject,
+  loadCatalog, loadProjects, selectProject, openView, createProject, STANDALONE_VIEWS,
 } from './modules/navigation-controller.js';
 
 const projectList = document.getElementById('project-list');
 const main = document.getElementById('main');
-const settingsButton = document.getElementById('open-settings');
-const historyButton = document.getElementById('open-history');
+
+/** Standalone views: sidebar button id -> mount function. */
+const VIEWS = {
+  settings: { button: 'open-settings', mount: mountSettingsView },
+  history: { button: 'open-history', mount: mountHistoryView },
+  'image-translation': { button: 'open-image-translation', mount: mountImageTranslationView },
+  'video-translation': { button: 'open-video-translation', mount: mountVideoTranslationView },
+};
 let disposeMain = null;
 
 function renderMain() {
   try { disposeMain?.(); } catch (err) { console.error('Dispose failed', err); }
   disposeMain = null;
   clear(main);
-  if (state.view === 'settings') disposeMain = mountSettingsView(main);
-  else if (state.view === 'history') disposeMain = mountHistoryView(main);
-  else disposeMain = mountProjectView(main);
+  const view = VIEWS[state.view];
+  disposeMain = view ? view.mount(main) : mountProjectView(main);
 }
 
 on('projects', () => {
   renderSidebar(projectList);
-  settingsButton.classList.toggle('active', state.view === 'settings');
-  historyButton.classList.toggle('active', state.view === 'history');
+  for (const [name, { button }] of Object.entries(VIEWS)) {
+    const el = document.getElementById(button);
+    const active = state.view === name;
+    el.classList.toggle('active', active);
+    if (active) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+  }
 });
 on('main', renderMain);
 
 document.getElementById('new-project').addEventListener('click', () => void createProject());
-settingsButton.addEventListener('click', () => void openSettings());
-historyButton.addEventListener('click', () => void openHistory());
+for (const [name, { button }] of Object.entries(VIEWS)) {
+  document.getElementById(button).addEventListener('click', () => void openView(name));
+}
 
 // Dropping a file outside a drop zone must not navigate the page away.
 const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
@@ -58,8 +70,7 @@ async function boot() {
   const last = memory.getLastView();
   const remembered = state.projects.find((p) => p.id === last?.projectId);
   if (remembered) state.projectId = remembered.id;
-  if (last?.view === 'settings') await openSettings();
-  else if (last?.view === 'history') await openHistory();
+  if (STANDALONE_VIEWS.includes(last?.view)) await openView(last.view);
   else if (remembered) await selectProject(remembered.id);
   else if (state.projects[0]) await selectProject(state.projects[0].id);
   else renderMain();

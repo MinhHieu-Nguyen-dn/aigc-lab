@@ -5,7 +5,7 @@
  */
 
 export const state = {
-  view: 'project', // 'project' | 'settings' | 'history'
+  view: 'project', // 'project' | 'settings' | 'history' | 'image-translation' | 'video-translation'
   projects: [],
   projectId: null,
   tasks: [],
