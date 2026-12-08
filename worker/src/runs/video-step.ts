@@ -192,5 +192,5 @@ export async function executeVideoResult(ctx: WorkerContext, runId: string, mode
   if (found.result.status === "running" && found.result.upstreamTaskId) return pollVideo(ctx, runId, modelKey, leaseToken);
   // Running without a task id under an expired lease: the submitter died before persisting
   // a task id. Mark interrupted; never resubmit (the first call may have been paid).
-  if (found.result.status === "running") return markResultInterrupted(ctx, runId, found.result, leaseToken);
+  if (found.result.status === "running") { await markResultInterrupted(ctx, runId, found.result, leaseToken); return; }
 }

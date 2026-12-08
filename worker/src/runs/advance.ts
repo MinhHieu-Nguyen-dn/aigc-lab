@@ -11,7 +11,7 @@ import { all, first } from "../lib/d1.ts";
 import type { SubrequestBudget } from "../lib/subrequest-budget.ts";
 import { getVideoCatalog } from "../store/catalog.ts";
 import type { WorkerContext } from "../context.ts";
-import { acquireResultLease, getRun, markResultInterrupted, releaseResultLease, unfinishedResults } from "../store/runs.ts";
+import { acquireResultLease, findRunResult, getRun, markResultInterrupted, releaseResultLease, unfinishedResults } from "../store/runs.ts";
 import { executeImageResult } from "./image-step.ts";
 import { executeVideoResult } from "./video-step.ts";
 
@@ -101,7 +101,14 @@ export async function advanceRunningRuns(ctx: WorkerContext, budget?: Subrequest
         const leaseToken = await acquireResultLease(ctx, id, row.model_key);
         if (!leaseToken) continue;
         recovered++;
-        try { await markResultInterrupted(ctx, id, result, leaseToken); } finally { await releaseResultLease(ctx, id, row.model_key, leaseToken); }
+        try {
+          // Re-read under the lease: a client step may have finished (or persisted a task
+          // id) since the snapshot above. Only a still-running, task-id-less row is dead.
+          const fresh = await findRunResult(ctx, id, row.model_key);
+          if (fresh && fresh.result.status === "running" && !fresh.result.upstreamTaskId) {
+            await markResultInterrupted(ctx, id, fresh.result, leaseToken);
+          }
+        } finally { await releaseResultLease(ctx, id, row.model_key, leaseToken); }
       } else if (result.status === "running" && result.upstreamTaskId && video && polls < 10 && isDue(row.last_poll_at, 45_000)) {
         if (budget && !budget.consume(2)) continue; // query + possible download
         const leaseToken = await acquireResultLease(ctx, id, row.model_key, VIDEO_LEASE_MS);

@@ -19,17 +19,21 @@ export async function insertRun(ctx: WorkerContext, id: string, taskId: string, 
   ]);
 }
 
-/**
- * Ratings and expired flags are read-time merges and must never be persisted. With a lease
- * token the write is a compare-and-set: an executor whose lease was stolen cannot overwrite
- * the newer holder's result. Returns false when the write was fenced out.
- */
-export async function saveResult(ctx: WorkerContext, runId: string, result: ModelResult, leaseToken?: string): Promise<boolean> {
-  const stored: ModelResult = {
+/** Ratings and expired flags are read-time merges and must never be persisted. */
+function storedResult(result: ModelResult): ModelResult {
+  return {
     ...result,
     images: result.images.map(({ rating: _r, expired: _e, ...image }) => image),
     ...(result.videos ? { videos: result.videos.map(({ rating: _r, expired: _e, ...video }) => video) } : {}),
   };
+}
+
+/**
+ * With a lease token the write is a compare-and-set: an executor whose lease was stolen
+ * cannot overwrite the newer holder's result. Returns false when the write was fenced out.
+ */
+export async function saveResult(ctx: WorkerContext, runId: string, result: ModelResult, leaseToken?: string): Promise<boolean> {
+  const stored = storedResult(result);
   const res = leaseToken
     ? await run(ctx.db, "UPDATE run_results SET data = ? WHERE run_id = ? AND model_key = ? AND lease_token = ?", JSON.stringify(stored), runId, result.modelKey, leaseToken)
     : await run(ctx.db, "UPDATE run_results SET data = ? WHERE run_id = ? AND model_key = ?", JSON.stringify(stored), runId, result.modelKey);
@@ -114,17 +118,24 @@ export async function acquireResultLease(ctx: WorkerContext, runId: string, mode
 export const releaseResultLease = (ctx: WorkerContext, runId: string, modelKey: string, leaseToken: string): Promise<D1Result> =>
   run(ctx.db, "UPDATE run_results SET lease_until = NULL, lease_token = NULL WHERE run_id = ? AND model_key = ? AND lease_token = ?", runId, modelKey, leaseToken);
 
+export const INTERRUPTED_ERROR = "Interrupted before completion (the request was cut off or the server restarted). Run again to retry.";
+
 /**
  * A running result whose lease expired without an upstream task id belongs to a dead
  * executor (disconnect, CPU kill, restart). It is marked interrupted — never resubmitted,
- * so a lost response can never cause a duplicate paid call.
+ * so a lost response can never cause a duplicate paid call. The write is a content CAS on
+ * status + upstream task id + lease token: a row that finished or gained a task id since
+ * the caller's read (e.g. a client step completing while cron held a stale snapshot) is
+ * never clobbered. Returns false when the row no longer matches.
  */
-export async function markResultInterrupted(ctx: WorkerContext, runId: string, result: ModelResult, leaseToken: string): Promise<void> {
-  await saveResult(ctx, runId, {
-    ...result, status: "error",
-    error: "Interrupted before completion (the request was cut off or the server restarted). Run again to retry.",
-  }, leaseToken);
-  await markRunDoneIfFinished(ctx, runId);
+export async function markResultInterrupted(ctx: WorkerContext, runId: string, result: ModelResult, leaseToken: string): Promise<boolean> {
+  const res = await run(ctx.db,
+    `UPDATE run_results SET data = ? WHERE run_id = ? AND model_key = ? AND lease_token = ?
+     AND json_extract(data, '$.status') = 'running' AND json_extract(data, '$.upstreamTaskId') IS NULL`,
+    JSON.stringify(storedResult({ ...result, status: "error", error: INTERRUPTED_ERROR })), runId, result.modelKey, leaseToken);
+  const changed = (res.meta.changes ?? 0) > 0;
+  if (changed) await markRunDoneIfFinished(ctx, runId);
+  return changed;
 }
 
 /**

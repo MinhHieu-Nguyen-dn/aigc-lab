@@ -30,7 +30,7 @@ export async function executeImageResult(ctx: WorkerContext, runId: string, mode
   if (!found) return;
   // We hold the lease, so a still-"running" row means the previous executor died mid-call
   // (its lease expired). Mark it interrupted instead of silently skipping forever.
-  if (found.result.status === "running") return markResultInterrupted(ctx, runId, found.result, leaseToken);
+  if (found.result.status === "running") { await markResultInterrupted(ctx, runId, found.result, leaseToken); return; }
   if (found.result.status !== "pending") return;
   const model = (await getCatalog(ctx)).models.find((m) => m.key === modelKey);
   const auth = modelStudioAuth(ctx);
