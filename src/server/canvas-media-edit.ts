@@ -180,7 +180,10 @@ async function mergeClipsInner(imagesDir: string, body: Record<string, unknown>)
 
   const target = runFile(imagesDir, run, out);
   await encodeTo(target, [...inputs, "-filter_complex", filters.join(";"), "-map", `[${v}]`, "-map", `[${a}]`, "-r", String(FPS)], Math.min(FFMPEG_TIMEOUT_MS, budget()));
-  const info = await probeMedia(target, Math.min(PROBE_TIMEOUT_MS, budget()));
+  // The output is already written and renamed into place, so a spent budget must not turn the
+  // finished merge into a 504. The final probe only reads the local file and keeps its own hard
+  // timeout instead of drawing from the shared encode budget.
+  const info = await probeMedia(target, PROBE_TIMEOUT_MS);
   return {
     path: enginePath(run, out), file: out,
     duration: Math.round(info.duration * 100) / 100, width: info.width, height: info.height, bytes: statSync(target).size,

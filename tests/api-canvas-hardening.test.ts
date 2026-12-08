@@ -4,16 +4,19 @@
  * the proxy forwards only the exact call paths the canvas uses, and ffmpeg edits share one slot
  * and one total time budget per request.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHarness, setupTask, type Harness } from "./helpers/test-harness.ts";
 import { allowedSource, MAX_RECORDING_BYTES } from "../src/server/canvas-run-files.ts";
 import { isAllowedProxyPath } from "../src/server/canvas-model-studio-proxy.ts";
 import { timeBudget } from "../src/server/canvas-media-edit.ts";
+import * as ffmpegRunner from "../src/server/canvas-ffmpeg-runner.ts";
 import { HttpError } from "../src/server/http-utils.ts";
 
 const RUN = "run-20261207-120000";
+const RUNNER_SPEC = "../src/server/canvas-ffmpeg-runner.ts";
+const runnerOriginals = { ...ffmpegRunner };
 const HAS_FFMPEG = !!Bun.which("ffmpeg") && !!Bun.which("ffprobe");
 
 let h: Harness;
@@ -168,5 +171,37 @@ describe.skipIf(!HAS_FFMPEG)("ffmpeg edit slot", () => {
     // the slot is free again afterwards
     const third = await call("POST", "/canvas/local/split", { run: MEDIA_RUN, file: "take.mp4", segments: [{ start: 0, duration: 1, name: "after.mp4" }] });
     expect(third.status).toBe(200);
+  }, 60_000);
+  test("a merge whose encode spends the whole budget still reports the written output", async () => {
+    const dir = join(h.imagesDir, "canvas", "run-20261207-120500");
+    mkdirSync(dir, { recursive: true });
+    const proc = Bun.spawn({
+      cmd: ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=180x320:rate=30:duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", join(dir, "take.mp4")],
+      stdout: "ignore", stderr: "pipe",
+    });
+    expect(await proc.exited).toBe(0);
+
+    // Simulate an encode that finishes right at the shared budget limit: once ffmpeg returns,
+    // the clock jumps past the budget. The output file is already renamed into place, so the
+    // merge must still succeed instead of turning the final probe into a 504.
+    const realNow = Date.now;
+    let offset = 0;
+    Date.now = () => realNow() + offset;
+    mock.module(RUNNER_SPEC, () => ({
+      ...runnerOriginals,
+      runFfmpeg: async (args: string[], timeoutMs?: number) => {
+        await runnerOriginals.runFfmpeg(args, timeoutMs);
+        offset = 11 * 60_000;
+      },
+    }));
+    try {
+      const res = await call("POST", "/canvas/local/merge", { run: "run-20261207-120500", out: "merged.mp4", clips: [{ file: "take.mp4" }] });
+      expect(res.status).toBe(200);
+      expect(res.data).toMatchObject({ file: "merged.mp4", width: 180, height: 320 });
+      expect(res.data.bytes).toBeGreaterThan(0);
+    } finally {
+      Date.now = realNow;
+      mock.module(RUNNER_SPEC, () => runnerOriginals);
+    }
   }, 60_000);
 });
