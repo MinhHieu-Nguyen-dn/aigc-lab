@@ -35,13 +35,13 @@ function durationOf(result: Record<string, unknown>): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
-export async function completeVideoJob(ctx: WorkerContext, job: TranslationJob, data: Record<string, unknown>): Promise<void> {
+export async function completeVideoJob(ctx: WorkerContext, job: TranslationJob, data: Record<string, unknown>, leaseToken: string): Promise<void> {
   const result = parseTaskResult(data.Result);
   const httpOnly = (v: unknown) => (isHttpUrl(str(v)) ? str(v) : "");
   const remoteVideoUrl = httpOnly(result.videoUrl) || httpOnly(result.resultUrl);
   const remoteAudioUrl = httpOnly(result.targetAudioUrl);
   if (!remoteVideoUrl && !remoteAudioUrl) {
-    await failTranslationJob(ctx, job.id, { code: "NoResult", message: "Aidge reported COMPLETED but returned no video or audio URL" });
+    await failTranslationJob(ctx, job.id, { code: "NoResult", message: "Aidge reported COMPLETED but returned no video or audio URL" }, undefined, leaseToken);
     return;
   }
   const notes: string[] = [];
@@ -82,10 +82,10 @@ export async function completeVideoJob(ctx: WorkerContext, job: TranslationJob, 
     upstreamStatus: str(data.Status),
     ...(notes.length ? { note: `${notes.join("; ")}. Remote URLs expire after 7 days.` } : {}),
   };
-  await updateTranslationJob(ctx, job.id, { status: "done", result: out });
+  await updateTranslationJob(ctx, job.id, { status: "done", result: out }, leaseToken);
 }
 
-export async function failVideoJob(ctx: WorkerContext, job: TranslationJob, data: Record<string, unknown>): Promise<void> {
+export async function failVideoJob(ctx: WorkerContext, job: TranslationJob, data: Record<string, unknown>, leaseToken: string): Promise<void> {
   const error = isRecord(data.Error) ? data.Error : {};
   const code = str(error.ErrorCode) || "TaskFailed";
   const hint = /Download/i.test(code) ? publicUrlHint(str(job.input.videoUrl)) : "";
@@ -94,5 +94,5 @@ export async function failVideoJob(ctx: WorkerContext, job: TranslationJob, data
     status: "error",
     error: { code, message },
     result: { videoUrl: null, remoteVideoUrl: null, usage: data.UsageMap ?? null, upstreamStatus: str(data.Status) },
-  });
+  }, leaseToken);
 }

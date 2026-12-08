@@ -86,7 +86,7 @@ describe("projects, tasks, catalog", () => {
     expect(bad.status).toBe(400);
 
     const caps = await (await api("GET", "/api/capabilities", cookie)).json();
-    expect(caps).toEqual({ deployment: "workers", runDriver: "client", credentialsManaged: true });
+    expect(caps).toEqual({ deployment: "workers", runDriver: "client", credentialsManaged: true, historyZip: "client" });
 
     const del = await api("DELETE", `/api/projects/${project.id}`, cookie);
     expect(del.status).toBe(200);

@@ -56,17 +56,18 @@ export interface AdvanceOptions {
 export async function advanceTranslationJob(ctx: WorkerContext, id: string, opts: AdvanceOptions = {}): Promise<TranslationJob> {
   const job = await getTranslationJob(ctx, id);
   if (job.status !== "running") return job;
-  if (!(await acquireJobLease(ctx, id, LEASE_MS))) return job;
+  const leaseToken = await acquireJobLease(ctx, id, LEASE_MS);
+  if (!leaseToken) return job;
   try {
     await touchJobPoll(ctx, id);
-    if (job.kind === "image") await runImageStep(ctx, job);
-    else await runVideoStep(ctx, job, opts.downloads ?? true);
+    if (job.kind === "image") await runImageStep(ctx, job, leaseToken);
+    else await runVideoStep(ctx, job, opts.downloads ?? true, leaseToken);
   } catch (err) {
     const message = (err as Error)?.message ?? String(err);
     console.error(`translation ${id}: ${message}`);
-    await failTranslationJob(ctx, id, { code: "InternalError", message: `Failed to process the job: ${message}` }).catch(() => undefined);
+    await failTranslationJob(ctx, id, { code: "InternalError", message: `Failed to process the job: ${message}` }, undefined, leaseToken).catch(() => undefined);
   } finally {
-    await releaseJobLease(ctx, id);
+    await releaseJobLease(ctx, id, leaseToken);
   }
   return getTranslationJob(ctx, id);
 }

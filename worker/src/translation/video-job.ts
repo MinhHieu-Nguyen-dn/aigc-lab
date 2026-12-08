@@ -19,32 +19,32 @@ export const MAX_VIDEO_JOB_AGE_MS = 6 * 60 * 60_000;
 const SUBMIT_TIMEOUT_MS = 60_000;
 const QUERY_TIMEOUT_MS = 30_000;
 
-async function submitVideoTask(ctx: WorkerContext, job: TranslationJob): Promise<void> {
+async function submitVideoTask(ctx: WorkerContext, job: TranslationJob, leaseToken: string): Promise<void> {
   const built = buildAidgeRequest(aidgeAuth(ctx), "VideoTranslation", job.request?.params ?? {});
   const outcome = await sendAidgeRequest(built, SUBMIT_TIMEOUT_MS);
   if (!(await findTranslationJob(ctx, job.id))) return;
   if (!outcome.ok) {
     await failTranslationJob(ctx, job.id,
       { code: outcome.code ?? "RequestFailed", message: describeFailure(outcome) + publicUrlHint(String(job.input.videoUrl ?? "")) },
-      outcome.requestId);
+      outcome.requestId, leaseToken);
     return;
   }
   const taskId = outcome.data?.TaskId;
   if (typeof taskId !== "string" || !taskId) {
-    await failTranslationJob(ctx, job.id, { code: "NoTaskId", message: "Aidge accepted the request but returned no TaskId" }, outcome.requestId);
+    await failTranslationJob(ctx, job.id, { code: "NoTaskId", message: "Aidge accepted the request but returned no TaskId" }, outcome.requestId, leaseToken);
     return;
   }
-  await updateTranslationJob(ctx, job.id, { upstreamTaskId: taskId, requestId: outcome.requestId });
+  await updateTranslationJob(ctx, job.id, { upstreamTaskId: taskId, requestId: outcome.requestId }, leaseToken);
 }
 
 /**
  * One video step: submit when there is no TaskId yet, otherwise one task query. `downloads`
  * gates the media copies: quick polls (poll-on-read) only query; steps and cron complete.
  */
-export async function runVideoStep(ctx: WorkerContext, job: TranslationJob, downloads: boolean): Promise<void> {
-  if (!job.upstreamTaskId) return submitVideoTask(ctx, job);
+export async function runVideoStep(ctx: WorkerContext, job: TranslationJob, downloads: boolean, leaseToken: string): Promise<void> {
+  if (!job.upstreamTaskId) return submitVideoTask(ctx, job, leaseToken);
   if (Date.now() - Date.parse(job.createdAt) > MAX_VIDEO_JOB_AGE_MS) {
-    await failTranslationJob(ctx, job.id, { code: "Timeout", message: "Aidge did not finish the task within 6 hours; it was probably lost upstream" });
+    await failTranslationJob(ctx, job.id, { code: "Timeout", message: "Aidge did not finish the task within 6 hours; it was probably lost upstream" }, undefined, leaseToken);
     return;
   }
   const conn = aidgeAuth(ctx);
@@ -56,15 +56,15 @@ export async function runVideoStep(ctx: WorkerContext, job: TranslationJob, down
   if (!(await findTranslationJob(ctx, job.id))) return;
   if (!outcome.ok) {
     if (!isTransientFailure(outcome)) {
-      await failTranslationJob(ctx, job.id, { code: outcome.code ?? "RequestFailed", message: describeFailure(outcome) }, outcome.requestId);
+      await failTranslationJob(ctx, job.id, { code: outcome.code ?? "RequestFailed", message: describeFailure(outcome) }, outcome.requestId, leaseToken);
     }
     return;
   }
   const data = outcome.data ?? {};
   const status = typeof data.Status === "string" ? data.Status.toUpperCase() : "";
   if (status === "COMPLETED") {
-    if (downloads) await completeVideoJob(ctx, job, data);
+    if (downloads) await completeVideoJob(ctx, job, data, leaseToken);
   } else if (status === "FAILED") {
-    await failVideoJob(ctx, job, data);
+    await failVideoJob(ctx, job, data, leaseToken);
   }
 }

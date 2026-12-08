@@ -19,14 +19,21 @@ export async function insertRun(ctx: WorkerContext, id: string, taskId: string, 
   ]);
 }
 
-/** Ratings and expired flags are read-time merges and must never be persisted. */
-export async function saveResult(ctx: WorkerContext, runId: string, result: ModelResult): Promise<void> {
+/**
+ * Ratings and expired flags are read-time merges and must never be persisted. With a lease
+ * token the write is a compare-and-set: an executor whose lease was stolen cannot overwrite
+ * the newer holder's result. Returns false when the write was fenced out.
+ */
+export async function saveResult(ctx: WorkerContext, runId: string, result: ModelResult, leaseToken?: string): Promise<boolean> {
   const stored: ModelResult = {
     ...result,
     images: result.images.map(({ rating: _r, expired: _e, ...image }) => image),
     ...(result.videos ? { videos: result.videos.map(({ rating: _r, expired: _e, ...video }) => video) } : {}),
   };
-  await run(ctx.db, "UPDATE run_results SET data = ? WHERE run_id = ? AND model_key = ?", JSON.stringify(stored), runId, result.modelKey);
+  const res = leaseToken
+    ? await run(ctx.db, "UPDATE run_results SET data = ? WHERE run_id = ? AND model_key = ? AND lease_token = ?", JSON.stringify(stored), runId, result.modelKey, leaseToken)
+    : await run(ctx.db, "UPDATE run_results SET data = ? WHERE run_id = ? AND model_key = ?", JSON.stringify(stored), runId, result.modelKey);
+  return (res.meta.changes ?? 0) > 0;
 }
 
 export async function runExists(ctx: WorkerContext, runId: string): Promise<boolean> {
@@ -90,17 +97,51 @@ export async function findRunResult(ctx: WorkerContext, runId: string, modelKey:
   return { result: JSON.parse(row.data) as ModelResult, inputs: JSON.parse(row.inputs) as RunInputs, taskId: row.task_id, projectId: row.project_id };
 }
 
-/** One worker at a time per result: a conditional update wins the lease or loses it. */
-export async function acquireResultLease(ctx: WorkerContext, runId: string, modelKey: string, leaseMs = 180_000): Promise<boolean> {
+/**
+ * One worker at a time per result: a conditional update wins the lease or loses it. The
+ * winner gets a random owner token; release and fenced commits must present that token.
+ */
+export async function acquireResultLease(ctx: WorkerContext, runId: string, modelKey: string, leaseMs = 180_000): Promise<string | null> {
+  const token = crypto.randomUUID();
   const now = Date.now();
   const res = await run(ctx.db,
-    "UPDATE run_results SET lease_until = ? WHERE run_id = ? AND model_key = ? AND (lease_until IS NULL OR lease_until < ?)",
-    new Date(now + leaseMs).toISOString(), runId, modelKey, new Date(now).toISOString());
-  return (res.meta.changes ?? 0) > 0;
+    "UPDATE run_results SET lease_until = ?, lease_token = ? WHERE run_id = ? AND model_key = ? AND (lease_until IS NULL OR lease_until < ?)",
+    new Date(now + leaseMs).toISOString(), token, runId, modelKey, new Date(now).toISOString());
+  return (res.meta.changes ?? 0) > 0 ? token : null;
 }
 
-export const releaseResultLease = (ctx: WorkerContext, runId: string, modelKey: string): Promise<D1Result> =>
-  run(ctx.db, "UPDATE run_results SET lease_until = NULL WHERE run_id = ? AND model_key = ?", runId, modelKey);
+/** Only the holder releases: an expired executor must not free a newer holder's lease. */
+export const releaseResultLease = (ctx: WorkerContext, runId: string, modelKey: string, leaseToken: string): Promise<D1Result> =>
+  run(ctx.db, "UPDATE run_results SET lease_until = NULL, lease_token = NULL WHERE run_id = ? AND model_key = ? AND lease_token = ?", runId, modelKey, leaseToken);
+
+/**
+ * A running result whose lease expired without an upstream task id belongs to a dead
+ * executor (disconnect, CPU kill, restart). It is marked interrupted — never resubmitted,
+ * so a lost response can never cause a duplicate paid call.
+ */
+export async function markResultInterrupted(ctx: WorkerContext, runId: string, result: ModelResult, leaseToken: string): Promise<void> {
+  await saveResult(ctx, runId, {
+    ...result, status: "error",
+    error: "Interrupted before completion (the request was cut off or the server restarted). Run again to retry.",
+  }, leaseToken);
+  await markRunDoneIfFinished(ctx, runId);
+}
+
+/**
+ * Atomic pending -> running claim for a video submit, gated on the family's running count
+ * in the SAME statement (D1 serializes writers), so two executors cannot both pass the
+ * concurrency check. In-flight submits count too: the slot is taken before the paid call.
+ */
+export async function claimVideoSubmit(ctx: WorkerContext, runId: string, modelKey: string, familyKeys: string[], limit: number, leaseToken: string): Promise<boolean> {
+  if (!familyKeys.length) return false;
+  const res = await run(ctx.db,
+    `UPDATE run_results SET data = json_set(data, '$.status', 'running')
+     WHERE run_id = ? AND model_key = ? AND lease_token = ? AND json_extract(data, '$.status') = 'pending'
+     AND (SELECT COUNT(*) FROM run_results WHERE json_extract(data, '$.status') = 'running'
+          AND model_key IN (${familyKeys.map(() => "?").join(",")})) < ?`,
+    runId, modelKey, leaseToken, ...familyKeys, limit);
+  return (res.meta.changes ?? 0) > 0;
+}
 
 export const touchResultPoll = (ctx: WorkerContext, runId: string, modelKey: string): Promise<D1Result> =>
   run(ctx.db, "UPDATE run_results SET last_poll_at = ? WHERE run_id = ? AND model_key = ?", nowIso(), runId, modelKey);

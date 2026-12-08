@@ -1,5 +1,5 @@
 /**
- * Executes ONE pending image result inside the caller's request (client step or cron):
+ * Executes ONE image result inside the caller's request (client step or cron) under a lease:
  * synchronous Model Studio call (I/O wait is free on the Free plan), then result images
  * stream into R2 under the run prefix. Mirrors the Bun runner's per-model outcome shape.
  */
@@ -17,7 +17,7 @@ import { fileUrlFor } from "../lib/files.ts";
 import type { WorkerContext } from "../context.ts";
 import { modelStudioAuth } from "../context.ts";
 import { getCatalog } from "../store/catalog.ts";
-import { findRunResult, markRunDoneIfFinished, runExists, saveResult } from "../store/runs.ts";
+import { findRunResult, markResultInterrupted, markRunDoneIfFinished, runExists, saveResult } from "../store/runs.ts";
 import { runPrefix, snapshotDataUri } from "./snapshot.ts";
 
 /** 2K output uses the model's 2K price when it has one. */
@@ -25,19 +25,23 @@ function priceFor(model: CatalogModel, size: string): number {
   return isHighRes(size) && model.pricePerImage2k !== undefined ? model.pricePerImage2k : model.pricePerImage;
 }
 
-export async function executeImageResult(ctx: WorkerContext, runId: string, modelKey: string): Promise<void> {
+export async function executeImageResult(ctx: WorkerContext, runId: string, modelKey: string, leaseToken: string): Promise<void> {
   const found = await findRunResult(ctx, runId, modelKey);
-  if (!found || found.result.status !== "pending") return;
+  if (!found) return;
+  // We hold the lease, so a still-"running" row means the previous executor died mid-call
+  // (its lease expired). Mark it interrupted instead of silently skipping forever.
+  if (found.result.status === "running") return markResultInterrupted(ctx, runId, found.result, leaseToken);
+  if (found.result.status !== "pending") return;
   const model = (await getCatalog(ctx)).models.find((m) => m.key === modelKey);
   const auth = modelStudioAuth(ctx);
   let result: ModelResult = { ...found.result, status: "running" };
   if (!model || !auth) {
-    await saveResult(ctx, runId, { ...result, status: "error", error: !auth ? "No API key configured on the server" : "Model no longer in the catalog" });
+    await saveResult(ctx, runId, { ...result, status: "error", error: !auth ? "No API key configured on the server" : "Model no longer in the catalog" }, leaseToken);
     await markRunDoneIfFinished(ctx, runId);
     return;
   }
   if (result.payload) result = { ...result, request: describeGenerationRequest(auth.endpoint, result.payload) };
-  await saveResult(ctx, runId, result);
+  await saveResult(ctx, runId, result, leaseToken);
   try {
     const prefix = runPrefix(found.projectId, found.taskId, runId);
     const images: string[] = [];
@@ -86,6 +90,6 @@ export async function executeImageResult(ctx: WorkerContext, runId: string, mode
   } catch (err) {
     result = { ...result, status: "error", error: `Failed to process result: ${(err as Error).message}` };
   }
-  await saveResult(ctx, runId, result);
+  await saveResult(ctx, runId, result, leaseToken);
   await markRunDoneIfFinished(ctx, runId);
 }

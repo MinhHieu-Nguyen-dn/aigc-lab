@@ -123,8 +123,11 @@ export async function insertTranslationJob(ctx: WorkerContext, id: string, kind:
   return getTranslationJob(ctx, id);
 }
 
-/** Applies a partial update; silently ignores jobs deleted meanwhile. */
-export async function updateTranslationJob(ctx: WorkerContext, id: string, patch: TranslationJobPatch): Promise<void> {
+/**
+ * Applies a partial update; silently ignores jobs deleted meanwhile. With a lease token the
+ * write is fenced: an executor whose lease was stolen cannot overwrite the newer holder.
+ */
+export async function updateTranslationJob(ctx: WorkerContext, id: string, patch: TranslationJobPatch, leaseToken?: string): Promise<void> {
   const sets: string[] = ["updated_at = ?"];
   const values: Array<string | null> = [nowIso()];
   if (patch.status) (sets.push("status = ?"), values.push(patch.status));
@@ -132,7 +135,11 @@ export async function updateTranslationJob(ctx: WorkerContext, id: string, patch
   if (patch.error) (sets.push("error = ?"), values.push(JSON.stringify(patch.error)));
   if (patch.upstreamTaskId) (sets.push("upstream_task_id = ?"), values.push(patch.upstreamTaskId));
   if (patch.requestId) (sets.push("request_id = ?"), values.push(patch.requestId));
-  await run(ctx.db, `UPDATE translation_jobs SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
+  if (leaseToken) {
+    await run(ctx.db, `UPDATE translation_jobs SET ${sets.join(", ")} WHERE id = ? AND lease_token = ?`, ...values, id, leaseToken);
+  } else {
+    await run(ctx.db, `UPDATE translation_jobs SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
+  }
 }
 
 export async function findTranslationJob(ctx: WorkerContext, id: string): Promise<TranslationJob | null> {
@@ -159,20 +166,25 @@ export async function deleteTranslationJobRow(ctx: WorkerContext, id: string): P
   return (res.meta.changes ?? 0) > 0;
 }
 
-export const failTranslationJob = (ctx: WorkerContext, id: string, error: TranslationError, requestId?: string): Promise<void> =>
-  updateTranslationJob(ctx, id, { status: "error", error, requestId });
+export const failTranslationJob = (ctx: WorkerContext, id: string, error: TranslationError, requestId?: string, leaseToken?: string): Promise<void> =>
+  updateTranslationJob(ctx, id, { status: "error", error, requestId }, leaseToken);
 
-/** One worker at a time per job: a conditional update wins the lease or loses it. */
-export async function acquireJobLease(ctx: WorkerContext, id: string, leaseMs = 660_000): Promise<boolean> {
+/**
+ * One worker at a time per job: a conditional update wins the lease or loses it. The winner
+ * gets a random owner token; release and fenced updates must present that token.
+ */
+export async function acquireJobLease(ctx: WorkerContext, id: string, leaseMs = 660_000): Promise<string | null> {
+  const token = crypto.randomUUID();
   const now = Date.now();
   const res = await run(ctx.db,
-    "UPDATE translation_jobs SET lease_until = ? WHERE id = ? AND (lease_until IS NULL OR lease_until < ?)",
-    new Date(now + leaseMs).toISOString(), id, new Date(now).toISOString());
-  return (res.meta.changes ?? 0) > 0;
+    "UPDATE translation_jobs SET lease_until = ?, lease_token = ? WHERE id = ? AND (lease_until IS NULL OR lease_until < ?)",
+    new Date(now + leaseMs).toISOString(), token, id, new Date(now).toISOString());
+  return (res.meta.changes ?? 0) > 0 ? token : null;
 }
 
-export const releaseJobLease = (ctx: WorkerContext, id: string): Promise<D1Result> =>
-  run(ctx.db, "UPDATE translation_jobs SET lease_until = NULL WHERE id = ?", id);
+/** Only the holder releases: an expired executor must not free a newer holder's lease. */
+export const releaseJobLease = (ctx: WorkerContext, id: string, leaseToken: string): Promise<D1Result> =>
+  run(ctx.db, "UPDATE translation_jobs SET lease_until = NULL, lease_token = NULL WHERE id = ? AND lease_token = ?", id, leaseToken);
 
 export const touchJobPoll = (ctx: WorkerContext, id: string): Promise<D1Result> =>
   run(ctx.db, "UPDATE translation_jobs SET last_poll_at = ? WHERE id = ?", nowIso(), id);

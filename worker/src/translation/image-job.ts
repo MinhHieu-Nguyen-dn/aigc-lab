@@ -61,20 +61,20 @@ async function saveResultImages(ctx: WorkerContext, jobId: string, results: Arra
 }
 
 /** One image step: the sync Aidge call plus the result copies. Wire params come from the recorded request. */
-export async function runImageStep(ctx: WorkerContext, job: TranslationJob): Promise<void> {
+export async function runImageStep(ctx: WorkerContext, job: TranslationJob, leaseToken: string): Promise<void> {
   const imageUrl = str(job.input.imageUrl);
   const built = buildAidgeRequest(aidgeAuth(ctx), "ImageTranslationPro", job.request?.params ?? {});
   const outcome = await sendAidgeRequest(built, IMAGE_TRANSLATION_TIMEOUT_MS);
   if (!(await findTranslationJob(ctx, job.id))) return;
   if (!outcome.ok) {
     const code = outcome.code ?? "RequestFailed";
-    await failTranslationJob(ctx, job.id, { code, message: describeFailure(outcome) + publicUrlHint(imageUrl) }, outcome.requestId);
+    await failTranslationJob(ctx, job.id, { code, message: describeFailure(outcome) + publicUrlHint(imageUrl) }, outcome.requestId, leaseToken);
     return;
   }
   const data = outcome.data ?? {};
   const results = extractResults(data);
   if (!results.length) {
-    await failTranslationJob(ctx, job.id, { code: "NoResult", message: "Aidge returned no translated image" }, outcome.requestId);
+    await failTranslationJob(ctx, job.id, { code: "NoResult", message: "Aidge returned no translated image" }, outcome.requestId, leaseToken);
     return;
   }
   const images = await saveResultImages(ctx, job.id, results);
@@ -92,5 +92,5 @@ export async function runImageStep(ctx: WorkerContext, job: TranslationJob): Pro
       textAreas: extractTextAreas(data, str(job.input.sourceLanguage), str(job.input.targetLanguage)),
       usage: data.UsageMap ?? null,
     },
-  });
+  }, leaseToken);
 }
