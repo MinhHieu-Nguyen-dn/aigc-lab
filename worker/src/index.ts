@@ -1,13 +1,14 @@
 /**
- * Worker entry: password gate first (covers assets and API alike), then API routes, /files
- * from R2, the ad canvas, and Workers Static Assets with an index.html SPA fallback only for
+ * Worker entry: HTTPS redirect, then the password gate (covers assets and API alike), then
+ * API routes, /files from R2, the ad canvas, and Workers Static Assets with an index.html SPA fallback only for
  * the client route shapes (shared spa-paths). The scheduled handler (cron) advances
  * async video tasks and unfinished runs.
  */
 import { Router } from "../../src/server/router.ts";
 import { isSpaPath } from "../../src/server/spa-paths.ts";
 import { errorResponse } from "./lib/http.ts";
-import { withFramingProtection } from "./lib/http.ts";
+import { withSecurityHeaders } from "./lib/http.ts";
+import { httpsRedirect } from "./lib/https-only.ts";
 import { makeContext, type WorkerContext } from "./context.ts";
 import { gateResponse } from "./gate.ts";
 import { serveFilesRoute } from "./lib/files.ts";
@@ -55,8 +56,10 @@ async function serveStatic(req: Request, env: Env, url: URL): Promise<Response> 
 export default {
   async fetch(req: Request, env: Env, exec: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    const redirect = httpsRedirect(url);
+    if (redirect) return redirect;
     const gated = await gateResponse(req, env, url);
-    if (gated) return withFramingProtection(gated);
+    if (gated) return withSecurityHeaders(gated);
     const ctx = makeContext(env, exec);
     const pathname = url.pathname;
     let res: Response;
@@ -69,7 +72,7 @@ export default {
     } else {
       res = await serveStatic(req, env, url);
     }
-    return withFramingProtection(res);
+    return withSecurityHeaders(res);
   },
 
   async scheduled(_event: ScheduledEvent, env: Env, exec: ExecutionContext): Promise<void> {
