@@ -40,7 +40,7 @@ describe("canvas status and gate", () => {
     const anon = await SELF.fetch("https://example.com/canvas/api/runs");
     expect(anon.status).toBe(401);
     const cookie = await login();
-    expect(cookie).toMatch(/^aigc_auth=[0-9a-f]{64}$/);
+    expect(cookie).toMatch(/^aigc_auth=\d+\.[0-9a-f]{64}$/);
   });
 
   it("split and merge are disabled with 501", async () => {
