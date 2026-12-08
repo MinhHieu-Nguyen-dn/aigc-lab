@@ -190,7 +190,17 @@ describe("cost and URLs", () => {
     }
     expect(() => validateVideoCatalog({ models: [{ ...model("wan3.0-video"), maxRefs: { image: 1, video: 3, audio: 3 } }] })).not.toThrow();
   });
-  test("video URLs live on the endpoint origin; the upload policy only falls back for Alibaba Cloud hosts", () => {
+  test("upload policy: endpoints outside intl/Singapore never fall back to the intl host", () => {
+    for (const origin of [
+      "https://dashscope-intl.aliyuncs.com", // already the intl host, so asked once
+      "https://dashscope.aliyuncs.com",
+      "https://dashscope-us.aliyuncs.com",
+      "https://ws-1.cn-beijing.maas.aliyuncs.com",
+      "https://ws-1.eu-central-1.maas.aliyuncs.com",
+      "https://ap-southeast-1.example.com",
+    ]) expect(policyOrigins(`${origin}/api/v1`)).toEqual([origin]);
+  });
+  test("video URLs live on the endpoint origin; the upload policy only falls back for intl/Singapore hosts", () => {
     const ep = "https://ws-1.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation";
     expect(videoSynthesisUrl(ep)).toBe("https://ws-1.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis");
     expect(videoTaskUrl(ep, "t/1")).toBe("https://ws-1.ap-southeast-1.maas.aliyuncs.com/api/v1/tasks/t%2F1");

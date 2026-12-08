@@ -1,6 +1,11 @@
 /** Image/video run lifecycle with a mocked Model Studio: start -> step -> R2-backed results. */
 import { SELF, env, fetchMock } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
+import { SUBMIT_MAX_ATTEMPTS } from "../../src/server/video-task-client.ts";
+import type { WorkerContext } from "../src/context.ts";
+import { SubrequestBudget } from "../src/lib/subrequest-budget.ts";
+import { advanceRunningRuns } from "../src/runs/advance.ts";
+import { findRunResult } from "../src/store/runs.ts";
 import { api, login } from "./helpers.ts";
 
 const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
@@ -130,5 +135,65 @@ describe("video runs", () => {
     const gone = await SELF.fetch(`https://example.com${url}`, { headers: { cookie } });
     expect(gone.status).toBe(410);
     await gone.arrayBuffer();
+  });
+});
+
+describe("video submit retries", () => {
+  const ctx: WorkerContext = { env, db: env.DB, media: env.MEDIA, waitUntil: () => {} };
+  const SYNTHESIS = "/api/v1/services/aigc/video-generation/video-synthesis";
+  const mockCreate = (status: number, body: object) =>
+    fetchMock.get("https://mock.modelstudio").intercept({ method: "POST", path: SYNTHESIS }).reply(status, body);
+  const throttled = { request_id: "req_429", code: "Throttling.RateQuota", message: "Requests rate limit exceeded." };
+
+  async function startVideoRun(): Promise<{ cookie: string; runId: string; modelKey: string }> {
+    const cookie = await login();
+    const { tid } = await makeTask(cookie, "video");
+    const run = await (await api("POST", `/api/tasks/${tid}/runs`, cookie, { models: ["wan3.0-video"] })).json() as { id: string };
+    return { cookie, runId: run.id, modelKey: "wan3.0-video" };
+  }
+  const stored = async (runId: string, modelKey: string) => (await findRunResult(ctx, runId, modelKey))!.result;
+  const makeRetryDue = (runId: string) =>
+    env.DB.prepare("UPDATE run_results SET data = json_set(data, '$.submitRetry.retryAt', 0) WHERE run_id = ?").bind(runId).run();
+
+  it("a 429 returns the result to pending; it is resubmitted only after the backoff", async () => {
+    const { cookie, runId, modelKey } = await startVideoRun();
+    mockCreate(429, throttled);
+    await (await api("POST", `/api/runs/${runId}/step`, cookie)).json();
+    const waiting = await stored(runId, modelKey);
+    expect(waiting.status).toBe("pending");
+    expect(waiting.error).toBeUndefined();
+    expect(waiting.submitRetry!.attempts).toBe(1);
+    expect(waiting.submitRetry!.retryAt).toBeGreaterThan(Date.now());
+
+    // Not due yet: neither a client step nor the cron tick calls upstream or spends budget.
+    await (await api("POST", `/api/runs/${runId}/step`, cookie)).json();
+    const budget = new SubrequestBudget(10);
+    await advanceRunningRuns(ctx, budget);
+    expect(budget.left).toBe(10);
+    expect(await stored(runId, modelKey)).toEqual(waiting);
+
+    await makeRetryDue(runId);
+    mockCreate(200, { request_id: "req_ok", output: { task_id: "task_retry", task_status: "PENDING" } });
+    await advanceRunningRuns(ctx, budget);
+    const submitted = await stored(runId, modelKey);
+    expect(submitted).toMatchObject({ status: "running", upstreamTaskId: "task_retry", httpStatus: 200 });
+    expect(submitted.submitRetry).toBeUndefined();
+    fetchMock.assertNoPendingInterceptors();
+  });
+
+  it("gives up with the upstream error once the attempts are used up", async () => {
+    const { cookie, runId, modelKey } = await startVideoRun();
+    for (let attempt = 1; attempt <= SUBMIT_MAX_ATTEMPTS; attempt++) {
+      if (attempt > 1) await makeRetryDue(runId);
+      mockCreate(429, throttled);
+      await (await api("POST", `/api/runs/${runId}/step`, cookie)).json();
+    }
+    expect(await stored(runId, modelKey)).toMatchObject({
+      status: "error", httpStatus: 429,
+      error: `Throttling.RateQuota: Requests rate limit exceeded. (gave up after ${SUBMIT_MAX_ATTEMPTS} attempts)`,
+    });
+    const run = await (await api("GET", `/api/runs/${runId}`, cookie)).json() as { status: string };
+    expect(run.status).toBe("done");
+    fetchMock.assertNoPendingInterceptors();
   });
 });

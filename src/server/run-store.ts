@@ -74,6 +74,8 @@ export interface ModelResult {
   submittedAt?: string;
   /** Worker only: epoch ms of the first consecutive transient poll failure (retry bookkeeping). */
   pollFailingSince?: number;
+  /** Worker only: backoff state while a create call answered with 429/5xx waits to be resubmitted (status "pending"). */
+  submitRetry?: { attempts: number; firstAttemptAt: number; retryAt: number };
   /** Worker only: the registry entry as it was when the run started, so deleting or editing it does not break queued work. Not returned to clients. */
   modelSpec?: CatalogModel | VideoCatalogModel;
   submitLatencyMs?: number;

@@ -20,6 +20,7 @@ import { registerAidgeTranslationRoutes } from "./routes/aidge-translation-route
 import { registerTranslationUploadRoutes, TRANSLATION_UPLOAD_PREFIX } from "./routes/translation-upload-routes.ts";
 import { serveImagesFile, servePublic } from "./static-files.ts";
 import { DEFAULT_POLL_INTERVAL_MS, recoverTranslationJobs, stopTranslationPolling } from "./translation-task-poller.ts";
+import { SUBMIT_RETRY_BASE_MS } from "./video-task-client.ts";
 import { DEFAULT_VIDEO_POLL_INTERVAL_MS, resumeVideoPolling, stopVideoPolling } from "./video-task-poller.ts";
 import { registerLeaderboardRoutes } from "./routes/leaderboard-routes.ts";
 import { registerCapabilitiesRoutes } from "./routes/capabilities-routes.ts";
@@ -33,6 +34,8 @@ export interface AppOptions {
   translationPollIntervalMs?: number;
   /** Delay between Model Studio video task status queries (default 15s; tests use a few ms). */
   videoPollIntervalMs?: number;
+  /** First backoff before resubmitting a rate-limited video create call (default 5s; tests use a few ms). */
+  videoSubmitRetryBaseMs?: number;
 }
 
 export interface RunningApp {
@@ -45,13 +48,14 @@ export interface RunningApp {
 
 export function createContext(
   imagesDir: string, publicDir: string, translationPollIntervalMs = DEFAULT_POLL_INTERVAL_MS, videoPollIntervalMs = DEFAULT_VIDEO_POLL_INTERVAL_MS,
+  videoSubmitRetryBaseMs = SUBMIT_RETRY_BASE_MS,
 ): AppContext {
   const absImages = resolve(imagesDir);
   mkdirSync(resolve(absImages, "projects"), { recursive: true });
   const ctx: AppContext = {
     db: openDatabase(absImages), imagesDir: absImages, publicDir: resolve(publicDir), pendingRuns: new Set(),
     translationPolling: { intervalMs: translationPollIntervalMs, timers: new Map(), failingSince: new Map(), stopped: false },
-    videoPolling: { intervalMs: videoPollIntervalMs, timers: new Map(), failingSince: new Map(), activeSlots: new Map(), waiting: new Map(), stopped: false, abort: new AbortController() },
+    videoPolling: { intervalMs: videoPollIntervalMs, timers: new Map(), failingSince: new Map(), activeSlots: new Map(), waiting: new Map(), submitRetryBaseMs: videoSubmitRetryBaseMs, stopped: false, abort: new AbortController() },
   };
   resumeVideoPolling(ctx, recoverInterruptedRuns(ctx));
   recoverTranslationJobs(ctx);
@@ -80,7 +84,7 @@ function withFramingProtection(res: Response): Response {
 }
 
 export function startApp(opts: AppOptions): RunningApp {
-  const ctx = createContext(opts.imagesDir, opts.publicDir, opts.translationPollIntervalMs, opts.videoPollIntervalMs);
+  const ctx = createContext(opts.imagesDir, opts.publicDir, opts.translationPollIntervalMs, opts.videoPollIntervalMs, opts.videoSubmitRetryBaseMs);
   const router = buildRouter();
   const canvas = createCanvasHandler((req) => server.timeout(req, 0));
   const server = Bun.serve({

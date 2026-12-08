@@ -2,10 +2,11 @@
  * API tests for the local-server guards (Host/Origin/content-type), stored-key reuse rules,
  * partial image downloads, delete-during-run cleanup and reference upload caps.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadAuth, resolveEffective } from "../src/server/model-studio-auth-store.ts";
+import { fetchPolicy } from "../src/server/upload-policy.ts";
 import { createHarness, MOCK_GOOD_KEY, noisePng, pngBytes, setupTask, type Harness } from "./helpers/test-harness.ts";
 
 let h: Harness;
@@ -48,6 +49,37 @@ describe("request guard", () => {
     });
     expect(res.status).toBe(415);
     expect(h.mock.requests).toHaveLength(0);
+  });
+});
+
+describe("upload policy requests keep the key in the endpoint's region", () => {
+  /** Runs fetchPolicy against an upload API that always 404s and returns every origin that received the key. */
+  async function originsAsked(endpoint: string): Promise<{ origins: string[]; error: string }> {
+    const origins: string[] = [];
+    const spy = spyOn(globalThis, "fetch").mockImplementation(((url: string, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer sk-test-key");
+      origins.push(new URL(url).origin);
+      return Promise.resolve(Response.json({ message: "no upload API here" }, { status: 404 }));
+    }) as unknown as typeof fetch);
+    try {
+      const error = await fetchPolicy(endpoint, "sk-test-key", "m", new AbortController().signal).then(() => "", (err: Error) => err.message);
+      return { origins, error };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  test("a non-intl Alibaba Cloud endpoint never reaches the intl host and says why", async () => {
+    const { origins, error } = await originsAsked("https://ws-1.cn-beijing.maas.aliyuncs.com/api/v1");
+    expect(origins).toEqual(["https://ws-1.cn-beijing.maas.aliyuncs.com"]);
+    expect(error).toContain("HTTP 404 no upload API here");
+    expect(error).toContain("not an intl/Singapore (ap-southeast-1) endpoint");
+  });
+
+  test("a Singapore endpoint may still fall back to the intl host", async () => {
+    const { origins, error } = await originsAsked("https://ws-1.ap-southeast-1.maas.aliyuncs.com/api/v1");
+    expect(origins).toEqual(["https://ws-1.ap-southeast-1.maas.aliyuncs.com", "https://dashscope-intl.aliyuncs.com"]);
+    expect(error).toBe("Temporary upload policy request failed: HTTP 404 no upload API here");
   });
 });
 
