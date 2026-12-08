@@ -1,5 +1,5 @@
 /**
- * Ratings, history filters, history ZIP and leaderboard on the real workerd runtime.
+ * Ratings, history filters and leaderboard on the real workerd runtime.
  * The routes are exercised through their own Router + WorkerContext (the controller wires
  * index.ts); the password gate is smoke-tested through SELF via the shared helpers.
  */
@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Router } from "../../src/server/router.ts";
 import type { WorkerContext } from "../src/context.ts";
 import { registerRatingsHistoryRoutes } from "../src/routes/ratings-history.ts";
-import { assetKey } from "../src/lib/r2.ts";
 import { login } from "./helpers.ts";
 
 const ctx: WorkerContext = { env, db: env.DB, media: env.MEDIA, waitUntil: () => {} };
@@ -261,37 +260,12 @@ describe("leaderboard", () => {
   });
 });
 
-describe("history ZIP download", () => {
-  const bytes1 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
-  const bytes2 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 5, 6, 7, 8, 9]);
-
-  beforeAll(async () => {
-    // Only the two rH_1 objects exist; rH_2's object is "expired" and must be skipped.
-    await env.MEDIA.put(assetKey("projects/pH_a/tasks/tH_a1/runs/rH_1/mA-1.png"), bytes1);
-    await env.MEDIA.put(assetKey("projects/pH_a/tasks/tH_a1/runs/rH_1/mA-2.png"), bytes2);
-  });
-
-  it("streams a ZIP of the filtered images that still exist", async () => {
-    const res = await call("GET", "/api/history/download?projectId=pH_a&model=mA");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("application/zip");
-    expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="history-images-\d{8}-\d{6}\.zip"$/);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-
-    const zip = new Uint8Array(await res.arrayBuffer());
-    expect([...zip.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]); // PK local header
-    const view = new DataView(zip.buffer);
-    expect(view.getUint32(zip.length - 22, true)).toBe(0x06054b50); // end of central directory
-    expect(view.getUint16(zip.length - 22 + 10, true)).toBe(2); // two entries; the expired one skipped
-    const text = new TextDecoder().decode(zip);
-    expect(text).toContain("Alpha/Cats/rH_1_mA-1.png");
-    expect(text).toContain("Alpha/Cats/rH_1_mA-2.png");
-    expect(text).not.toContain("rH_2");
-  });
-
-  it("404s when no stored object matches the filters", async () => {
-    const res = await call("GET", "/api/history/download?projectId=pH_b");
+describe("history ZIP is client-side on Workers", () => {
+  it("has no server ZIP route; capabilities point the UI at the browser builder", async () => {
+    const cookie = await login();
+    const res = await SELF.fetch("https://example.com/api/history/download?projectId=pH_a", { headers: { cookie } });
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: "No images match these filters" });
+    const caps = await (await SELF.fetch("https://example.com/api/capabilities", { headers: { cookie } })).json() as { historyZip: string };
+    expect(caps.historyZip).toBe("client");
   });
 });

@@ -10,6 +10,8 @@ import { h, clear, emptyState, loadingState } from './dom-helpers.js';
 import { api } from './api-client.js';
 import { reportError } from './toast-notifications.js';
 import { openImageDetail } from './history-image-detail.js';
+import { state } from './app-state.js';
+import { downloadHistoryZip } from './history-zip-client.js';
 
 /** Filters survive leaving and re-opening the view. */
 const filters = { projectIds: [], taskIds: [], promptExtend: '', modelKey: '', rating: '' };
@@ -227,6 +229,29 @@ export function mountHistoryView(main) {
       h('span', { class: 'muted' }, `${item.projectName} › ${item.taskName}`)));
   }
 
+  /**
+   * ZIP download control. Bun streams the archive from the server (plain link); on Workers
+   * the browser builds it from the per-file URLs (the server cannot spare the CPU).
+   */
+  function downloadControl(count) {
+    const title = 'Download the images shown here as one ZIP';
+    const label = `Download ZIP (${count})`;
+    if (state.capabilities?.historyZip !== 'client') {
+      return h('a', { class: 'btn', href: `/api/history/download${filterQuery().size ? `?${filterQuery()}` : ''}`, download: '', title }, label);
+    }
+    return h('button', {
+      class: 'btn', type: 'button', title,
+      onclick: async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Preparing ZIP\u2026';
+        try { await downloadHistoryZip(data.images); }
+        catch (err) { reportError(err, 'ZIP download failed'); }
+        finally { btn.disabled = false; btn.textContent = label; }
+      },
+    }, label);
+  }
+
   function renderGrid() {
     clear(gridHost);
     if (!data.images.length) {
@@ -239,11 +264,7 @@ export function mountHistoryView(main) {
     gridHost.append(
       h('div', { class: 'row between history-grid-bar' },
         h('p', { class: 'muted small' }, `${count} image${count === 1 ? '' : 's'}`),
-        // A plain link: the server streams the archive and the browser saves it, so nothing is buffered in the page.
-        h('a', {
-          class: 'btn', href: `/api/history/download${filterQuery().size ? `?${filterQuery()}` : ''}`, download: '',
-          title: 'Download the images shown here as one ZIP',
-        }, `Download ZIP (${count})`)),
+        downloadControl(count)),
       h('div', { class: 'history-grid' }, data.images.map(renderTile)));
   }
 

@@ -7,7 +7,7 @@ test("capabilities describe the local Bun deployment", async () => {
   try {
     const res = await h.api("GET", "/api/capabilities");
     expect(res.status).toBe(200);
-    expect(res.data).toEqual({ deployment: "bun", runDriver: "server", credentialsManaged: false });
+    expect(res.data).toEqual({ deployment: "bun", runDriver: "server", credentialsManaged: false, historyZip: "server" });
   } finally {
     await h.close();
   }

@@ -1,7 +1,7 @@
 /**
  * Cross-run image history in D1 (async port of src/server/image-history-store.ts).
- * Filter parsing and response types stay shared with the Bun module; the ZIP download
- * lives in history-zip.ts.
+ * Filter parsing and response types stay shared with the Bun module. The History ZIP is
+ * built in the browser on Workers (public/modules/history-zip-client.js).
  */
 import type { HistoryFilters, HistoryImage, HistoryResponse, ModelSummary, RatingCounts } from "../../../src/server/image-history-store.ts";
 import type { ImageRating } from "../../../src/server/image-rating-store.ts";
@@ -96,10 +96,3 @@ export async function listImageHistory(ctx: WorkerContext, filters: HistoryFilte
     tasks: [...tasks.values()].sort((a, b) => a.projectName.localeCompare(b.projectName) || a.name.localeCompare(b.name)),
   };
 }
-
-// ---------------------------------------------------------------------------
-// History ZIP download (port of history-zip-download.ts; R2 replaces the disk).
-// ---------------------------------------------------------------------------
-
-/** Classic ZIP limits, same values as src/server/zip-stream.ts. */
-export { buildHistoryZip } from "./history-zip.ts";
