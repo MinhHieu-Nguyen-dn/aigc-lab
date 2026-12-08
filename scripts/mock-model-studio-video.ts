@@ -5,7 +5,7 @@
  *    - wrong key -> 401; missing `X-DashScope-Async: enable` -> 403 (like the real API)
  *    - missing model / input.prompt, malformed media -> 400 InvalidParameter
  *    - `oss://` media without `X-DashScope-OssResourceResolve: enable`, or never uploaded -> 400
- *    - model containing "happywan" -> 400 Model.NotFound; containing "fail" (but not "vfail") -> 400 InvalidParameter
+ *    - model containing "missing" -> 400 Model.NotFound; containing "fail" (but not "vfail") -> 400 InvalidParameter
  *    - otherwise -> 200 {output:{task_id, task_status:"PENDING"}, request_id}
  *  GET /api/v1/tasks/{id}: PENDING -> RUNNING -> SUCCEEDED on the `succeedAfterPolls`-th query
  *    ("vfail" models end FAILED); unknown ids -> UNKNOWN; `hold = true` freezes every task at RUNNING.
@@ -107,7 +107,7 @@ async function createTask(req: Request, state: MockVideoState, goodKey: string):
   if (!record.prompt) return finish(errorJson(400, "InvalidParameter", "Field 'input.prompt' is required"));
   const mediaError = validateMedia(input.media, state, record.ossResolve);
   if (mediaError) return finish(errorJson(400, "InvalidParameter", mediaError));
-  if (record.model.includes("happywan")) return finish(errorJson(400, "Model.NotFound", "Model not exist."));
+  if (record.model.includes("missing")) return finish(errorJson(400, "Model.NotFound", "Model not exist."));
   if (record.model.includes("fail") && !record.model.includes("vfail")) return finish(errorJson(400, "InvalidParameter", `Model not supported: ${record.model}`));
   const task: MockVideoTask = { id: crypto.randomUUID(), model: record.model, parameters: record.parameters ?? {}, polls: 0, submitTime: stamp(new Date()) };
   state.tasks.set(task.id, task);

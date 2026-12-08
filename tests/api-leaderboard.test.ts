@@ -1,5 +1,6 @@
 /** API tests: GET /api/leaderboard aggregates per model for image vs video runs, scopes, sorting and validation. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { DEFAULT_VIDEO_CATALOG } from "../src/server/video-catalog-defaults.ts";
 import { createHarness, setupTask, type Harness } from "./helpers/test-harness.ts";
 
 let h: Harness;
@@ -30,7 +31,10 @@ beforeAll(async () => {
 
   const video = await h.api("POST", `/api/projects/${pid}/tasks`, { name: "V", kind: "video" });
   videoTid = video.data.id;
-  await h.api("PATCH", `/api/tasks/${videoTid}`, { prompt: "a fox", models: ["wan3.0-video", "happywan-video", "vidu-q2-pro-fast"] });
+  // A test-only model the mock rejects, so the board has a failing entry.
+  const missing = { ...DEFAULT_VIDEO_CATALOG.models[0]!, key: "wan-missing", label: "Wan missing", modes: { t2v: "wan-missing" } };
+  await h.api("PUT", "/api/video-catalog", { models: [...DEFAULT_VIDEO_CATALOG.models, missing] });
+  await h.api("PATCH", `/api/tasks/${videoTid}`, { prompt: "a fox", models: ["wan3.0-video", "wan-missing", "vidu-q2-pro-fast"] });
   const v1 = await run(videoTid);
   await rate(v1.id, "wan3.0-video", 0, "dislike");
 
@@ -59,8 +63,8 @@ describe("leaderboard", () => {
     const byKey = Object.fromEntries(res.data.models.map((m: any) => [m.modelKey, m]));
     expect(byKey["vidu-q2-pro-fast"]).toBeUndefined();
     expect(byKey["wan3.0-video"]).toMatchObject({ results: 1, ok: 1, errors: 0, likeRate: 0, dislikes: 1, avgCost: 0.5 });
-    expect(byKey["happywan-video"]).toMatchObject({ results: 1, ok: 0, errors: 1, failureRate: 1, likeRate: null, avgLatencyMs: null, avgCost: null });
-    expect(res.data.models.at(-1).modelKey).toBe("happywan-video");
+    expect(byKey["wan-missing"]).toMatchObject({ results: 1, ok: 0, errors: 1, failureRate: 1, likeRate: null, avgLatencyMs: null, avgCost: null });
+    expect(res.data.models.at(-1).modelKey).toBe("wan-missing");
     // Image models never appear in the video board.
     expect(byKey["qwen-image-3.0"]).toBeUndefined();
   });

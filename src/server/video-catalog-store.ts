@@ -12,7 +12,7 @@ export const VIDEO_FAMILIES = ["wan", "pixverse", "vidu"] as const;
 export const VIDEO_MEDIA = ["image", "video", "audio"] as const;
 export const VIDEO_RESOLUTIONS = ["360P", "480P", "540P", "720P", "1080P"] as const;
 export const VIDEO_ASPECT_RATIOS = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
-export const MAX_VIDEO_DURATION = 30;
+export const MAX_VIDEO_DURATION = 45;
 
 export type VideoMode = (typeof VIDEO_MODES)[number];
 export type VideoFamily = (typeof VIDEO_FAMILIES)[number];

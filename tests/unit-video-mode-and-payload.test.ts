@@ -110,17 +110,22 @@ describe("eligibility", () => {
     expect(plan.error).toMatch(/at most 7 reference image.*not sent to the API\.$/);
     expect(planVideoModel(model("pixverse-v6"), inputs({ mode: "r2v", refs: [ref("v", 1, "video")] })).ok).toBe(false);
   });
-  test("unreleased models are not pre-blocked", () => {
-    const plan = planVideoModel(model("happywan-video"), inputs());
-    expect(plan.ok).toBe(true);
-    expect(plan.apiModel).toBe("happywan-video");
+  test("HappyWan takes up to 45s while Wan 3.0 stops at 30s", () => {
+    const long = inputs({ videoParams: { ...DEFAULT_VIDEO_PARAMS, duration: 45 } });
+    for (const key of ["happywan", "happywan-prime"]) {
+      expect(planVideoModel(model(key), long)).toMatchObject({ ok: true, apiModel: key });
+    }
+    expect(planVideoModel(model("wan3.0-video"), long).error).toContain("2-30s");
+  });
+  test("models flagged unreleased are not pre-blocked", () => {
+    expect(planVideoModel({ ...model("happywan"), unreleased: true }, inputs()).ok).toBe(true);
   });
 });
 
 describe("validation", () => {
   test("default catalog validates and contains the requested models", () => {
     const keys = validateVideoCatalog(structuredClone(DEFAULT_VIDEO_CATALOG)).models.map((m) => m.key);
-    expect(keys).toEqual(["wan3.0-video", "wan3.0-video-prime", "happywan-video", "happywan-video-prime", "pixverse-v6", "vidu-q3-mix", "vidu-q3-ad", "vidu-q3-drama", "vidu-q2-pro-fast"]);
+    expect(keys).toEqual(["wan3.0-video", "wan3.0-video-prime", "happywan", "happywan-prime", "pixverse-v6", "vidu-q3-mix", "vidu-q3-ad", "vidu-q3-drama", "vidu-q2-pro-fast"]);
   });
   test("catalog rejects bad families, modes, duplicate keys and templates without {n}", () => {
     const base = structuredClone(DEFAULT_VIDEO_CATALOG.models[0]!);
@@ -132,7 +137,7 @@ describe("validation", () => {
   });
   test("videoParams merge is strict; stored params are lenient", () => {
     expect(mergeVideoParams(DEFAULT_VIDEO_PARAMS, { duration: 10, audio: true })).toEqual({ ...DEFAULT_VIDEO_PARAMS, duration: 10, audio: true });
-    for (const bad of [{ duration: 0 }, { duration: 31 }, { duration: 2.5 }, { resolution: "4K" }, { aspectRatio: "2:1" }, { audio: "yes" }, { fps: 30 }]) {
+    for (const bad of [{ duration: 0 }, { duration: 46 }, { duration: 2.5 }, { resolution: "4K" }, { aspectRatio: "2:1" }, { audio: "yes" }, { fps: 30 }]) {
       expect(status(() => mergeVideoParams(DEFAULT_VIDEO_PARAMS, bad))).toBe(400);
     }
     expect(parseStoredVideoParams("not json")).toEqual(DEFAULT_VIDEO_PARAMS);

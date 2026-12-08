@@ -5,7 +5,7 @@
 import { countRefsByMedia } from './video-mode-detection.js';
 
 export const DEFAULT_VIDEO_PARAMS = Object.freeze({ resolution: '720P', duration: 5, aspectRatio: '16:9', audio: false });
-export const DURATION_LIMITS = Object.freeze({ min: 1, max: 30 });
+export const DURATION_LIMITS = Object.freeze({ min: 1, max: 45 });
 /** Display order only; the selectable values come from the catalog models (see optionUnion). */
 const DISPLAY_ORDER = {
   resolutions: ['360P', '480P', '540P', '720P', '1080P'],

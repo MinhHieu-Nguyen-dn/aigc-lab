@@ -32,6 +32,7 @@ beforeAll(async () => {
   const models = [
     ...DEFAULT_VIDEO_CATALOG.models,
     { ...DEFAULT_VIDEO_CATALOG.models[0]!, key: "wan-vfail", label: "Wan vfail", modes: { t2v: "wan-vfail" } },
+    { ...DEFAULT_VIDEO_CATALOG.models[0]!, key: "wan-missing", label: "Wan missing", modes: { t2v: "wan-missing" } },
   ];
   expect((await h.api("PUT", "/api/video-catalog", { models })).status).toBe(200);
 });
@@ -178,12 +179,12 @@ describe("video runs", () => {
     expect(h.mock.video.videoRequests.find((r) => r.model === "wan3.0-video")!.media.map((m) => m.type)).toEqual(["first_frame"]);
   });
 
-  test("failures: upstream FAILED, unreleased model rejected at create; errors carry code and message", async () => {
-    const tid = await videoTask("fail", { prompt: "x", models: ["wan-vfail", "happywan-video", "wan3.0-video"] });
+  test("failures: upstream FAILED, unknown model rejected at create; errors carry code and message", async () => {
+    const tid = await videoTask("fail", { prompt: "x", models: ["wan-vfail", "wan-missing", "wan3.0-video"] });
     const run = await runAndWait(tid);
     const byKey = Object.fromEntries(run.results.map((r) => [r.modelKey, r]));
     expect(byKey["wan-vfail"]).toMatchObject({ status: "error", taskStatus: "FAILED", error: "InternalError.Algo: Video generation failed" });
-    expect(byKey["happywan-video"]).toMatchObject({ status: "error", httpStatus: 400, error: "Model.NotFound: Model not exist." });
+    expect(byKey["wan-missing"]).toMatchObject({ status: "error", httpStatus: 400, error: "Model.NotFound: Model not exist." });
     expect(byKey["wan3.0-video"]!.status).toBe("ok");
   });
 
