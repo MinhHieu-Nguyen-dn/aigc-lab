@@ -55,14 +55,16 @@ async function submitVideo(ctx: WorkerContext, runId: string, modelKey: string, 
   const found = await findRunResult(ctx, runId, modelKey);
   if (!found || found.result.status !== "pending") return;
   const models = (await getVideoCatalog(ctx)).models;
-  const model = models.find((m) => m.key === modelKey);
+  // Results queued before the definition was recorded fall back to the live registry.
+  const model = (found.result.modelSpec as VideoCatalogModel | undefined) ?? models.find((m) => m.key === modelKey);
   const auth = modelStudioAuth(ctx);
   if (!model || !auth) {
     await saveResult(ctx, runId, { ...found.result, status: "error", error: !auth ? "No API key configured on the server" : "Model no longer in the catalog" }, leaseToken);
     await markRunDoneIfFinished(ctx, runId);
     return;
   }
-  const familyKeys = models.filter((m) => m.family === model.family).map((m) => m.key);
+  // A model deleted while queued still has to count against its family's slots.
+  const familyKeys = [...new Set([modelKey, ...models.filter((m) => m.family === model.family).map((m) => m.key)])];
   // Atomic claim: the family concurrency check and pending -> running happen in one D1
   // statement, so a client step and the cron tick cannot both take the last slot.
   if (!(await claimVideoSubmit(ctx, runId, modelKey, familyKeys, FAMILY_CONCURRENCY[model.family], leaseToken))) return; // retry next tick
@@ -170,7 +172,7 @@ async function completeVideo(ctx: WorkerContext, runId: string, found: NonNullab
     return;
   }
   const models = (await getVideoCatalog(ctx)).models;
-  const model = models.find((m) => m.key === base.modelKey);
+  const model = (base.modelSpec as VideoCatalogModel | undefined) ?? models.find((m) => m.key === base.modelKey);
   const params = found.inputs.videoParams;
   const durationSec = outputSeconds(usage, model?.family) ?? params?.duration;
   const estCost = model && params

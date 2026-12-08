@@ -57,6 +57,29 @@ describe("image runs", () => {
     await gone.arrayBuffer();
   });
 
+  it("a model deleted while its result is queued still generates", async () => {
+    const cookie = await login();
+    const { tid } = await makeTask(cookie, "image");
+    fetchMock.get("https://mock.modelstudio").intercept({ method: "POST", path: "/api/v1/services/aigc/multimodal-generation/generation" })
+      .reply(200, { request_id: "req_del", output: { choices: [{ message: { content: [{ image: "https://mock.modelstudio/del.png" }] } }] }, usage: { image_count: 1 } });
+    fetchMock.get("https://mock.modelstudio").intercept({ method: "GET", path: "/del.png" })
+      .reply(200, PNG.buffer, { headers: { "content-type": "image/png" } });
+
+    const started = await api("POST", `/api/tasks/${tid}/runs`, cookie, { models: ["qwen-image-3.0"] });
+    const run = await started.json() as { id: string; results: Record<string, unknown>[] };
+    expect(run.results[0]).not.toHaveProperty("modelSpec");
+
+    const catalog = await (await api("GET", "/api/catalog", cookie)).json() as { models: { key: string }[]; refTemplate: string };
+    const without = { ...catalog, models: catalog.models.filter((m) => m.key !== "qwen-image-3.0") };
+    expect((await api("PUT", "/api/catalog", cookie, without)).status).toBe(200);
+
+    const done = await (await api("POST", `/api/runs/${run.id}/step`, cookie)).json() as { results: { status: string; error?: string; estCost: number }[] };
+    expect(done.results[0]!.error).toBeUndefined();
+    expect(done.results[0]!.status).toBe("ok");
+    expect(done.results[0]!.estCost).toBeGreaterThan(0);
+    expect(done.results[0]).not.toHaveProperty("modelSpec");
+  });
+
   it("compile preview and skipped models never call the API", async () => {
     const cookie = await login();
     const { tid } = await makeTask(cookie, "image");

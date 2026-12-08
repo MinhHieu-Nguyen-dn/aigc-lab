@@ -52,6 +52,7 @@ async function assemble(ctx: WorkerContext, row: RunRow): Promise<RunJson> {
     .map((r) => JSON.parse(r.data) as ModelResult);
   const ratings = await ratingsForRun(ctx, row.id);
   for (const result of results) {
+    delete result.modelSpec; // internal to the step driver
     for (const [i, image] of result.images.entries()) {
       const rating = ratings.get(`${result.modelKey}#${i}`);
       if (rating) image.rating = rating;

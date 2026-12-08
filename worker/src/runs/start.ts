@@ -28,7 +28,7 @@ async function startImageRun(ctx: WorkerContext, tid: string, requestedModels?: 
     const plan = compiled.plans.get(m.key)!;
     return {
       modelKey: m.key, label: m.label, apiModel: m.apiModel, status: plan.ok ? "pending" : "skipped",
-      ...(plan.error ? { error: plan.error } : {}), images: [], omittedParams: plan.omittedParams, payload: plan.payload,
+      ...(plan.error ? { error: plan.error } : {}), images: [], omittedParams: plan.omittedParams, payload: plan.payload, modelSpec: m,
     };
   });
   const runnable = compiled.models.some((m) => compiled.plans.get(m.key)!.ok);
@@ -46,7 +46,7 @@ async function startVideoRun(ctx: WorkerContext, tid: string, requestedModels?: 
     const plan = compiled.plans.get(m.key)!;
     return {
       modelKey: m.key, label: m.label, apiModel: plan.apiModel, status: plan.ok ? "pending" : "skipped", mode: plan.mode,
-      ...(plan.error ? { error: plan.error } : {}), images: [], videos: [], omittedParams: plan.omittedParams, payload: plan.payload,
+      ...(plan.error ? { error: plan.error } : {}), images: [], videos: [], omittedParams: plan.omittedParams, payload: plan.payload, modelSpec: m,
     };
   });
   const runnable = compiled.models.some((m) => compiled.plans.get(m.key)!.ok);

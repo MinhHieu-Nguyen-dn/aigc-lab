@@ -89,7 +89,17 @@ export function deleteProject(ctx: AppContext, pid: string): void {
   }
 }
 
-function toTask(ctx: AppContext, r: TaskRow): TaskJson {
+/** Reads each catalog at most once, however many tasks are being mapped. */
+function knownModelKeys(ctx: AppContext): (kind: TaskKind) => Set<string> {
+  const cache = new Map<TaskKind, Set<string>>();
+  return (kind) => {
+    let keys = cache.get(kind);
+    if (!keys) cache.set(kind, (keys = new Set(catalogKeysFor(ctx, kind))));
+    return keys;
+  };
+}
+
+function toTask(ctx: AppContext, r: TaskRow, keysFor = knownModelKeys(ctx)): TaskJson {
   const kind: TaskKind = r.kind === "video" ? "video" : "image";
   let models: string[] = [];
   try {
@@ -99,7 +109,7 @@ function toTask(ctx: AppContext, r: TaskRow): TaskJson {
     models = [];
   }
   // A model removed from the registry drops out of the selection instead of failing the next compile.
-  const known = new Set(catalogKeysFor(ctx, kind));
+  const known = keysFor(kind);
   models = models.filter((m) => known.has(m));
   return {
     id: r.id, projectId: r.project_id, name: r.name, kind,
@@ -111,10 +121,11 @@ function toTask(ctx: AppContext, r: TaskRow): TaskJson {
 
 export function listTasks(ctx: AppContext, pid: string): TaskJson[] {
   getProject(ctx, pid);
+  const keysFor = knownModelKeys(ctx);
   return ctx.db
     .query<TaskRow, [string]>("SELECT * FROM tasks WHERE project_id = ? ORDER BY created_at ASC")
     .all(pid)
-    .map((r) => toTask(ctx, r));
+    .map((r) => toTask(ctx, r, keysFor));
 }
 
 export function getTask(ctx: AppContext, tid: string): TaskJson {
