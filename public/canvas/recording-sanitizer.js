@@ -119,6 +119,24 @@
     return { status: oneOf(o.status, NODE_STATUS, 'idle'), startedAt: ts(o.startedAt), finishedAt: ts(o.finishedAt), error: str(o.error, 500) };
   }
 
+  // Call-log req/res payloads are display-only (the API drawer). Keep the live logging shape —
+  // long data: URLs shortened — and cap each payload so a seeded recording cannot push multi-MB
+  // strings through JSON.stringify + highlighting on the main thread. Oversized payloads become
+  // a truncated preview string; the marker fits inside the cap so re-sanitizing is a no-op.
+  const CALL_PAYLOAD_MAX = 20000;
+  const CALL_TRUNCATED = '… [payload truncated]';
+  function callPayload(v) {
+    if (v == null) return null;
+    if (typeof v === 'string') return v.length <= CALL_PAYLOAD_MAX ? v : v.slice(0, CALL_PAYLOAD_MAX - CALL_TRUNCATED.length) + CALL_TRUNCATED;
+    let text;
+    try {
+      text = JSON.stringify(v, (k, val) => (typeof val === 'string' && val.startsWith('data:') && val.length > 200 ? `${val.slice(0, 32)}… (${val.length} base64 chars)` : val));
+    } catch { return null; }
+    if (typeof text !== 'string') return null;
+    if (text.length <= CALL_PAYLOAD_MAX) return JSON.parse(text);
+    return text.slice(0, CALL_PAYLOAD_MAX - CALL_TRUNCATED.length) + CALL_TRUNCATED;
+  }
+
   function calls(v) {
     const out = {};
     for (const node of NODES) {
@@ -130,8 +148,8 @@
           method: oneOf(o.method, ['GET', 'POST'], 'GET'),
           path: str(o.path, 300),
           label: str(o.label, 200),
-          req: o.req ?? null,
-          res: o.res ?? null,
+          req: callPayload(o.req),
+          res: callPayload(o.res),
           status: typeof o.status === 'number' && Number.isFinite(o.status) ? o.status : str(o.status, 20) || null,
           ms: typeof o.ms === 'number' && Number.isFinite(o.ms) ? o.ms : null,
           polls: int(o.polls, 0, 10000, 0),

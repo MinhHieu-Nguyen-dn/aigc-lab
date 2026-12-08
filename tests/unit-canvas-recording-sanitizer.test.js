@@ -79,6 +79,30 @@ describe('recording sanitizer', () => {
     expect(bad.final.result).toBeNull();
   });
 
+  test('caps call-log req/res payloads, shortens data: URLs, and stays idempotent', () => {
+    const dataUrl = 'data:image/png;base64,' + 'A'.repeat(5000);
+    const out = sanitize({ calls: { concept: [
+      { id: 'a', req: { image: dataUrl, prompt: 'hi' }, res: { ok: true, n: 3 } },
+      { id: 'b', req: 'x'.repeat(50000), res: { blob: 'y'.repeat(50000) } },
+      { id: 'c' },
+    ] } });
+    const [a, b, c] = out.calls.concept;
+    // small payloads keep their shape; long data: URLs are shortened like live logging does
+    expect(a.req.image.length).toBeLessThan(200);
+    expect(a.req.image.startsWith('data:image/png;base64,')).toBe(true);
+    expect(a.req.prompt).toBe('hi');
+    expect(a.res).toEqual({ ok: true, n: 3 });
+    // oversized payloads become truncated preview strings within the cap
+    for (const payload of [b.req, b.res]) {
+      expect(typeof payload).toBe('string');
+      expect(payload.length).toBeLessThanOrEqual(20000);
+      expect(payload.endsWith('[payload truncated]')).toBe(true);
+    }
+    expect(c.req).toBeNull();
+    expect(c.res).toBeNull();
+    expect(sanitize(out)).toEqual(out);
+  });
+
   test('validates the run id and is idempotent', () => {
     expect(sanitize({ runId: 'run-20261207-120000' }).runId).toBe(RUN);
     expect(sanitize({ runId: '../../etc' }).runId).toBe('');
