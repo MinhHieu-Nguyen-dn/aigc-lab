@@ -19,7 +19,7 @@ describe("password gate", () => {
     const bad = await SELF.fetch("https://example.com/__auth", { method: "POST", body: form, redirect: "manual" });
     expect(bad.status).toBe(403);
     const cookie = await login();
-    expect(cookie).toMatch(/^aigc_auth=[0-9a-f]{64}$/);
+    expect(cookie).toMatch(/^aigc_auth=\d+\.[0-9a-f]{64}$/);
     const ok = await SELF.fetch("https://example.com/", { headers: { cookie } });
     expect(ok.status).toBe(200);
   });

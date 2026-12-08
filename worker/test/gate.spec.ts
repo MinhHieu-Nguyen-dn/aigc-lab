@@ -66,3 +66,61 @@ describe("post-login redirect validation", () => {
     expect(ok.headers.get("location")).toBe("/history");
   });
 });
+
+describe("session expiry", () => {
+  const encoder = new TextEncoder();
+  const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  async function tokenFor(issuedAt: number, password = PASSWORD): Promise<string> {
+    const key = await crypto.subtle.importKey("raw", encoder.encode(password), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return `${issuedAt}.${hex(await crypto.subtle.sign("HMAC", key, encoder.encode(`aigc-auth.v1.${issuedAt}`)))}`;
+  }
+
+  it("rejects expired, future-dated, tampered and foreign-password tokens", async () => {
+    const cases = [
+      await tokenFor(Date.now() - 8 * 24 * 3600_000),          // older than 7 days
+      await tokenFor(Date.now() + 3600_000),                   // issued in the future
+      await (async () => { const t = await tokenFor(Date.now()); return t.slice(0, -1) + (t.endsWith("0") ? "1" : "0"); })(), // tampered MAC
+      await tokenFor(Date.now(), "another-password"),          // signed with a different password
+      "garbage",
+    ];
+    for (const token of cases) {
+      const res = await SELF.fetch("https://example.com/api/projects", { headers: { cookie: `aigc_auth=${token}` } });
+      expect(res.status, token.slice(0, 24)).toBe(401);
+    }
+    const fresh = await tokenFor(Date.now() - 6 * 24 * 3600_000); // 6 days old: still valid
+    const ok = await SELF.fetch("https://example.com/api/projects", { headers: { cookie: `aigc_auth=${fresh}` } });
+    expect(ok.status).toBe(200);
+  });
+
+  it("sets a 7-day Max-Age on login", async () => {
+    const res = await postAuth({ password: PASSWORD }, "203.0.113.12");
+    expect(res.headers.get("set-cookie")).toContain(`Max-Age=${7 * 24 * 3600}`);
+  });
+});
+
+describe("login throttle", () => {
+  it("locks an IP after 10 failures and answers identically to a wrong password", async () => {
+    const ip = "203.0.113.99";
+    let lastWrong = "";
+    for (let i = 0; i < 10; i++) {
+      const res = await postAuth({ password: "wrong", next: "/" }, ip);
+      expect(res.status).toBe(403);
+      lastWrong = await res.text();
+    }
+    // Even the RIGHT password is refused while locked, with the same page body.
+    const locked = await postAuth({ password: PASSWORD, next: "/" }, ip);
+    expect(locked.status).toBe(403);
+    expect(await locked.text()).toBe(lastWrong);
+    // Another IP is unaffected.
+    const other = await postAuth({ password: PASSWORD }, "203.0.113.100");
+    expect(other.status).toBe(302);
+  });
+
+  it("a successful login clears the failure counter", async () => {
+    const ip = "203.0.113.101";
+    for (let i = 0; i < 9; i++) await postAuth({ password: "wrong" }, ip);
+    expect((await postAuth({ password: PASSWORD }, ip)).status).toBe(302);
+    for (let i = 0; i < 9; i++) await postAuth({ password: "wrong" }, ip);
+    expect((await postAuth({ password: PASSWORD }, ip)).status).toBe(302);
+  });
+});

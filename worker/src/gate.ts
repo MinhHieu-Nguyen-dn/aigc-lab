@@ -1,31 +1,15 @@
 /**
- * Password gate for the whole site (pages, assets and API), modeled on the WonderClip
- * Pages middleware: SHA-256 derived cookie token, timing-safe compare, POST /__auth login
- * form and /__logout. API/data paths get 401 JSON; everything else gets the login page.
+ * Password gate for the whole site (pages, assets and API): expiring HMAC session cookie,
+ * timing-safe password compare, per-IP login throttle, POST /__auth login form and /__logout.
+ * API/data paths get 401 JSON; everything else gets the login page. The page template and
+ * redirect validation live in gate-page.ts; token math in gate-session.ts.
  */
 import { errorResponse } from "./lib/http.ts";
 import { gatePage, safeNext } from "./gate-page.ts";
+import { COOKIE, SESSION_MAX_AGE_S, getCookie, mintSessionToken, passwordMatches, verifySessionToken } from "./gate-session.ts";
+import { clearLoginFailures, isLoginLocked, recordLoginFailure } from "./gate-throttle.ts";
 
-const COOKIE = "aigc_auth";
-const MAX_AGE = 86400;
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-function getCookie(req: Request, name: string): string | null {
-  const header = req.headers.get("cookie") || "";
-  const match = header.match(new RegExp("(?:^|;\\s*)" + name + "=([^;]*)"));
-  return match ? match[1]! : null;
-}
+const WRONG_PASSWORD = "Incorrect password. Please try again.";
 
 /** Paths whose unauthenticated answer is JSON (the SPA and canvas fetch them). */
 function isDataPath(pathname: string): boolean {
@@ -45,7 +29,6 @@ export async function gateResponse(req: Request, env: Env, url: URL): Promise<Re
     return new Response(null, { status: 302, headers: { location: "/", "set-cookie": `${COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0` } });
   }
   if (!password) return isDataPath(url.pathname) ? errorResponse(503, "Access password is not configured on the server") : gatePage("Access is not configured yet.", "/");
-  const expected = await sha256Hex(password);
 
   if (url.pathname === "/__auth" && req.method === "POST") {
     let form: FormData;
@@ -56,15 +39,20 @@ export async function gateResponse(req: Request, env: Env, url: URL): Promise<Re
     }
     const given = String(form.get("password") ?? "");
     const next = safeNext(form.get("next"));
-    if (!given || !timingSafeEqual(await sha256Hex(given), expected)) {
-      return gatePage("Incorrect password. Please try again.", next);
+    const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
+    // Locked IPs get the same page as a wrong password: no lockout oracle, no guessing.
+    if (await isLoginLocked(env.DB, ip)) return gatePage(WRONG_PASSWORD, next);
+    if (!given || !(await passwordMatches(given, password))) {
+      await recordLoginFailure(env.DB, ip);
+      return gatePage(WRONG_PASSWORD, next);
     }
+    await clearLoginFailures(env.DB, ip);
     return new Response(null, {
       status: 302,
-      headers: { location: next, "set-cookie": `${COOKIE}=${expected}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${MAX_AGE}` },
+      headers: { location: next, "set-cookie": `${COOKIE}=${await mintSessionToken(password)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_S}` },
     });
   }
 
-  if (timingSafeEqual(getCookie(req, COOKIE) || "", expected)) return null;
+  if (await verifySessionToken(password, getCookie(req, COOKIE))) return null;
   return isDataPath(url.pathname) ? errorResponse(401, "Authentication required") : gatePage("", url.pathname + url.search);
 }
