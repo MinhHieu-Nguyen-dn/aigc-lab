@@ -11,8 +11,9 @@ import { buildAidgeRequest } from "../../../src/server/aidge-request-builder.ts"
 import { publicUrlHint } from "../../../src/server/translation-input-validation.ts";
 import { aidgeAuth, type WorkerContext } from "../context.ts";
 import {
-  failTranslationJob, findTranslationJob, touchJobPoll, updateTranslationJob, type TranslationJob,
+  failTranslationJob, findTranslationJob, updateTranslationJob, type TranslationJob,
 } from "../store/translations.ts";
+import { touchJobPoll } from "../store/translation-leases.ts";
 import { completeVideoJob, failVideoJob } from "./video-result.ts";
 
 export const MAX_VIDEO_JOB_AGE_MS = 6 * 60 * 60_000;

@@ -11,9 +11,10 @@ import { newId } from "../lib/d1.ts";
 import { assetKey, deletePrefix } from "../lib/r2.ts";
 import { aidgeAuth, type WorkerContext } from "../context.ts";
 import {
-  acquireJobLease, deleteTranslationJobRow, failTranslationJob, getTranslationJob, insertTranslationJob,
-  releaseJobLease, touchJobPoll, type TranslationJob, type TranslationKind,
+  deleteTranslationJobRow, failTranslationJob, getTranslationJob, insertTranslationJob,
+  type TranslationJob, type TranslationKind,
 } from "../store/translations.ts";
+import { acquireJobLease, releaseJobLease, touchJobPoll } from "../store/translation-leases.ts";
 import type { SubrequestBudget } from "../lib/subrequest-budget.ts";
 import { runImageStep } from "./image-job.ts";
 import { runVideoStep } from "./video-job.ts";
