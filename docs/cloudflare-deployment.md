@@ -55,7 +55,9 @@ of breaking.
   is leased with an owner token (release/commit are compare-and-set), the cron visits
   least-recently-touched runs first under a shared external-subrequest budget, and a result
   whose executor died mid-call is recovered as an explicit "interrupted" error — never
-  silently resubmitted, so a cut-off invocation cannot cause a duplicate paid call.
+  silently resubmitted, so a cut-off invocation cannot cause a duplicate paid call. The one
+  deliberate resubmit is a video create call that Model Studio answered with 429 or 5xx: the
+  result goes back to pending and a later step or cron tick retries it after a backoff.
 - **No server-side image resizing** (sharp does not run on Workers). Reference images must
   already fit Model Studio's input limits (≤ 7 MB, ≤ 8000 px per side, ≤ 10:1 aspect);
   oversized uploads are refused with an actionable message.
