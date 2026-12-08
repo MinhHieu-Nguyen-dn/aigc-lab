@@ -6,10 +6,12 @@
  */
 import type { Database } from "bun:sqlite";
 import { HttpError, isRecord } from "./http-utils.ts";
+import { DEFAULT_PROVIDER, parseProvider, type ModelProviderId } from "./model-providers.ts";
 
 export interface CatalogModel {
   key: string;
   label: string;
+  provider: ModelProviderId;
   apiModel: string;
   pricePerImage: number;
   /** Price per image for 2K output (area above `HIGH_RES_AREA`); falls back to `pricePerImage` when absent. */
@@ -25,10 +27,10 @@ export interface Catalog {
 
 export const DEFAULT_CATALOG: Catalog = {
   models: [
-    { key: "qwen-image-3.0", label: "Qwen Image 3.0", apiModel: "qwen-image-3.0", pricePerImage: 0.03, maxRefImages: 3, supportsNegativePrompt: true },
-    { key: "qwen-image-3.0-pro", label: "Qwen Image 3.0 Pro", apiModel: "qwen-image-3.0-pro", pricePerImage: 0.04, pricePerImage2k: 0.075, maxRefImages: 3, supportsNegativePrompt: true },
-    { key: "qwen-image-2.1-pro", label: "Qwen Image 2.1 Pro", apiModel: "qwen-image-2.1-pro", pricePerImage: 0.04, maxRefImages: 10, supportsNegativePrompt: false },
-    { key: "qwen-image-2.1-turbo", label: "Qwen Image 2.1 Turbo", apiModel: "qwen-image-2.1-turbo", pricePerImage: 0.016, maxRefImages: 10, supportsNegativePrompt: false },
+    { key: "qwen-image-3.0", label: "Qwen Image 3.0", provider: DEFAULT_PROVIDER, apiModel: "qwen-image-3.0", pricePerImage: 0.03, maxRefImages: 3, supportsNegativePrompt: true },
+    { key: "qwen-image-3.0-pro", label: "Qwen Image 3.0 Pro", provider: DEFAULT_PROVIDER, apiModel: "qwen-image-3.0-pro", pricePerImage: 0.04, pricePerImage2k: 0.075, maxRefImages: 3, supportsNegativePrompt: true },
+    { key: "qwen-image-2.1-pro", label: "Qwen Image 2.1 Pro", provider: DEFAULT_PROVIDER, apiModel: "qwen-image-2.1-pro", pricePerImage: 0.04, maxRefImages: 10, supportsNegativePrompt: false },
+    { key: "qwen-image-2.1-turbo", label: "Qwen Image 2.1 Turbo", provider: DEFAULT_PROVIDER, apiModel: "qwen-image-2.1-turbo", pricePerImage: 0.016, maxRefImages: 10, supportsNegativePrompt: false },
   ],
   refTemplate: "image {n}",
 };
@@ -75,7 +77,7 @@ function validateModel(raw: unknown, i: number): CatalogModel {
   }
   if (typeof supportsNegativePrompt !== "boolean") throw new HttpError(400, `models[${i}].supportsNegativePrompt must be boolean`);
   return {
-    key, label: label.trim(), apiModel: apiModel.trim(), pricePerImage,
+    key, label: label.trim(), provider: parseProvider(raw.provider, `models[${i}].provider`), apiModel: apiModel.trim(), pricePerImage,
     ...(typeof pricePerImage2k === "number" ? { pricePerImage2k } : {}),
     maxRefImages, supportsNegativePrompt,
   };

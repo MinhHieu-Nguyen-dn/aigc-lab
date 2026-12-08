@@ -2,7 +2,7 @@
  * Builds the exact Model Studio video-synthesis request body for one model and decides per-model
  * eligibility: the model must offer the detected mode, the selected resolution / duration / aspect
  * ratio and enough reference slots per media type. Ineligible models are not sent (ok:false).
- * Unreleased models are not pre-blocked: they are sent and fail gracefully upstream.
+ * Models flagged `unreleased` are not pre-blocked: they are sent and fail gracefully upstream.
  * Stored and previewed payloads use `<image #k: file, bytes>` stand-ins, never file data or signed URLs.
  */
 import { compileVideoPrompt } from "./prompt-compiler.ts";

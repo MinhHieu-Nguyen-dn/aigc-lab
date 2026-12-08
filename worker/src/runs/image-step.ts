@@ -32,7 +32,8 @@ export async function executeImageResult(ctx: WorkerContext, runId: string, mode
   // (its lease expired). Mark it interrupted instead of silently skipping forever.
   if (found.result.status === "running") { await markResultInterrupted(ctx, runId, found.result, leaseToken); return; }
   if (found.result.status !== "pending") return;
-  const model = (await getCatalog(ctx)).models.find((m) => m.key === modelKey);
+  // Results queued before the definition was recorded fall back to the live registry.
+  const model = (found.result.modelSpec as CatalogModel | undefined) ?? (await getCatalog(ctx)).models.find((m) => m.key === modelKey);
   const auth = modelStudioAuth(ctx);
   let result: ModelResult = { ...found.result, status: "running" };
   if (!model || !auth) {

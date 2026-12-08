@@ -52,7 +52,8 @@ export async function deleteProject(ctx: WorkerContext, id: string): Promise<voi
   await deletePrefix(ctx.media, assetKey(`projects/${id}/`));
 }
 
-async function toTask(ctx: WorkerContext, r: TaskRow): Promise<TaskJson> {
+async function toTask(ctx: WorkerContext, r: TaskRow, knownKeys?: Record<TaskKind, Set<string>>): Promise<TaskJson> {
+  const kind: TaskKind = r.kind === "video" ? "video" : "image";
   let models: string[] = [];
   try {
     const parsed: unknown = JSON.parse(r.models);
@@ -60,8 +61,11 @@ async function toTask(ctx: WorkerContext, r: TaskRow): Promise<TaskJson> {
   } catch {
     models = [];
   }
+  // A model removed from the registry drops out of the selection instead of failing the next compile.
+  const known = knownKeys?.[kind] ?? new Set(await catalogKeysFor(ctx, kind));
+  models = models.filter((m) => known.has(m));
   return {
-    id: r.id, projectId: r.project_id, name: r.name, kind: r.kind === "video" ? "video" : "image",
+    id: r.id, projectId: r.project_id, name: r.name, kind,
     videoParams: parseStoredVideoParams(r.video_params), prompt: r.prompt, negativePrompt: r.negative_prompt,
     size: r.size, n: r.n, seed: r.seed, promptExtend: !!r.prompt_extend, models,
     refs: await listRefs(ctx, r.id), createdAt: r.created_at, updatedAt: r.updated_at,
@@ -71,7 +75,9 @@ async function toTask(ctx: WorkerContext, r: TaskRow): Promise<TaskJson> {
 export async function listTasks(ctx: WorkerContext, projectId: string): Promise<TaskJson[]> {
   await getProject(ctx, projectId);
   const rows = await all<TaskRow>(ctx.db, "SELECT * FROM tasks WHERE project_id = ? ORDER BY created_at ASC", projectId);
-  return Promise.all(rows.map((r) => toTask(ctx, r)));
+  // Read each catalog once for the whole list; D1 caps the queries of one invocation.
+  const knownKeys = { image: new Set(await catalogKeysFor(ctx, "image")), video: new Set(await catalogKeysFor(ctx, "video")) };
+  return Promise.all(rows.map((r) => toTask(ctx, r, knownKeys)));
 }
 
 export async function getTask(ctx: WorkerContext, tid: string): Promise<TaskJson> {

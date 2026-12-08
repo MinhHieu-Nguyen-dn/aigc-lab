@@ -10,9 +10,10 @@ import { ratingsForRun } from "./image-rating-store.ts";
 import type { RefJson } from "./ref-store.ts";
 import type { RecordedRequest } from "./model-client.ts";
 import type { UpstreamBody } from "./upstream-payload-builder.ts";
-import type { VideoMode } from "./video-catalog-store.ts";
+import type { VideoCatalogModel, VideoMode } from "./video-catalog-store.ts";
 import type { VideoUpstreamBody } from "./video-payload-builder.ts";
 import type { VideoParams } from "./video-params-validation.ts";
+import type { CatalogModel } from "./catalog-store.ts";
 
 export type ResultStatus = "pending" | "running" | "ok" | "error" | "skipped";
 
@@ -73,6 +74,8 @@ export interface ModelResult {
   submittedAt?: string;
   /** Worker only: epoch ms of the first consecutive transient poll failure (retry bookkeeping). */
   pollFailingSince?: number;
+  /** Worker only: the registry entry as it was when the run started, so deleting or editing it does not break queued work. Not returned to clients. */
+  modelSpec?: CatalogModel | VideoCatalogModel;
   submitLatencyMs?: number;
   videos?: ResultVideo[];
 }

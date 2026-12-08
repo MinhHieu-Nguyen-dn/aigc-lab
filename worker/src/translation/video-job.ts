@@ -21,7 +21,7 @@ const SUBMIT_TIMEOUT_MS = 60_000;
 const QUERY_TIMEOUT_MS = 30_000;
 
 async function submitVideoTask(ctx: WorkerContext, job: TranslationJob, leaseToken: string): Promise<void> {
-  const built = buildAidgeRequest(aidgeAuth(ctx), "VideoTranslation", job.request?.params ?? {});
+  const built = buildAidgeRequest(aidgeAuth(ctx), job.request?.headers["x-acs-action"] ?? "VideoTranslation", job.request?.params ?? {});
   const outcome = await sendAidgeRequest(built, SUBMIT_TIMEOUT_MS);
   if (!(await findTranslationJob(ctx, job.id))) return;
   if (!outcome.ok) {

@@ -6,6 +6,7 @@
 import type { AppContext } from "./app-context.ts";
 import { resolveAidgeConnection } from "./aidge-auth-store.ts";
 import { buildAidgeRequest } from "./aidge-request-builder.ts";
+import { getTranslationCatalog, resolveTranslationModel } from "./translation-catalog-store.ts";
 import { newId } from "./db.ts";
 import { HttpError } from "./http-utils.ts";
 import { trackBackground } from "./translation-background-task.ts";
@@ -25,7 +26,8 @@ function requireConnection(ctx: AppContext) {
 
 export function startImageTranslation(ctx: AppContext, body: Record<string, unknown>): TranslationJob {
   const { input, params } = parseImageTranslationBody(body);
-  const built = buildAidgeRequest(requireConnection(ctx), "ImageTranslationPro", params);
+  const { action } = resolveTranslationModel(getTranslationCatalog(ctx.db), "image", body.model);
+  const built = buildAidgeRequest(requireConnection(ctx), action, params);
   const id = newId("tj");
   const job = insertTranslationJob(ctx, id, "image", input, built.recorded);
   trackBackground(ctx, id, () => executeImageJob(ctx, id, built, input));
@@ -34,7 +36,8 @@ export function startImageTranslation(ctx: AppContext, body: Record<string, unkn
 
 export function startVideoTranslation(ctx: AppContext, body: Record<string, unknown>): TranslationJob {
   const { input, params } = parseVideoTranslationBody(body);
-  const built = buildAidgeRequest(requireConnection(ctx), "VideoTranslation", params);
+  const { action } = resolveTranslationModel(getTranslationCatalog(ctx.db), "video", body.model);
+  const built = buildAidgeRequest(requireConnection(ctx), action, params);
   const id = newId("tj");
   const job = insertTranslationJob(ctx, id, "video", input, built.recorded);
   trackBackground(ctx, id, () => submitVideoJob(ctx, id, built, input.videoUrl));

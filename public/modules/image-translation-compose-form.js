@@ -1,6 +1,6 @@
 /**
- * Image Translation compose panel: public image URL with live preview, source/target language
- * (with swap), Aidge options, optional glossary, cost hint and the submit button.
+ * Image Translation compose panel: model picker, public image URL with live preview, source/target
+ * language (with swap), Aidge options, optional glossary, cost hint and the submit button.
  * The draft survives leaving and re-opening the view. Submitting POSTs /api/translations/image
  * and hands the 202 job to `onSubmitted`.
  */
@@ -8,13 +8,14 @@ import { h, button } from './dom-helpers.js';
 import { api } from './api-client.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { languageSelect, isHttpUrl, switchField } from './aidge-shared-widgets.js';
+import { createTranslationModelPicker } from './translation-model-picker.js';
 
 const PRICE_PER_IMAGE = 0.013;
 const MAX_SIDE = 4000;
 
 /** Draft kept for the session so switching views does not lose the form. */
 const draft = {
-  imageUrl: '', sourceLanguage: 'auto', targetLanguage: '', useImageEditor: true,
+  model: '', imageUrl: '', sourceLanguage: 'auto', targetLanguage: '', useImageEditor: true,
   includingProductArea: false, translatingBrandInTheProduct: false, glossary: '',
 };
 
@@ -22,6 +23,7 @@ const draft = {
 const draftSwitch = (key, label, hint) => switchField({ checked: draft[key], label, hint, onChange: (v) => { draft[key] = v; } });
 
 export function createImageTranslationComposeForm({ languages, onSubmitted }) {
+  const modelPicker = createTranslationModelPicker({ id: 'tl-image-model', kind: 'image', initial: draft.model, onChange: (key) => { draft.model = key; } });
   const urlInput = h('input', {
     type: 'url', id: 'tl-image-url', value: draft.imageUrl, placeholder: 'https://example.com/product.jpg',
     autocomplete: 'off', spellcheck: false, inputmode: 'url', 'aria-describedby': 'tl-image-url-note',
@@ -118,6 +120,8 @@ export function createImageTranslationComposeForm({ languages, onSubmitted }) {
       translatingBrandInTheProduct: draft.translatingBrandInTheProduct,
     };
     if (draft.glossary.trim()) body.glossary = draft.glossary.trim();
+    // Without a loaded catalog the key is empty and the server picks its default image model.
+    if (modelPicker.value()) body.model = modelPicker.value();
     try {
       const job = await api.post('/api/translations/image', body);
       showToast('Translation started', 'success');
@@ -133,6 +137,7 @@ export function createImageTranslationComposeForm({ languages, onSubmitted }) {
 
   const form = h('form', { class: 'panel stack tl-compose', 'aria-labelledby': 'tl-image-compose-title', onSubmit: (e) => { e.preventDefault(); void submit(); } },
     h('h2', { id: 'tl-image-compose-title', class: 'tl-panel-title' }, 'Compose'),
+    modelPicker.field,
     h('div', { class: 'field' },
       h('label', { class: 'field-label', for: 'tl-image-url' }, 'Image URL'),
       urlInput,
