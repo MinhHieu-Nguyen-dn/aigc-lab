@@ -1,5 +1,5 @@
 /** Gate injection regressions: replacement-pattern XSS, HTML escaping and redirect validation. */
-import { SELF } from "cloudflare:test";
+import { SELF, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { escapeHtml, safeNext } from "../src/gate-page.ts";
 import { PASSWORD } from "./helpers.ts";
@@ -114,6 +114,34 @@ describe("login throttle", () => {
     // Another IP is unaffected.
     const other = await postAuth({ password: PASSWORD }, "203.0.113.100");
     expect(other.status).toBe(302);
+  });
+
+  it("counts parallel wrong attempts atomically and locks the IP within one window", async () => {
+    const ip = "203.0.113.102";
+    const attempts = 15;
+    const responses = await Promise.all(Array.from({ length: attempts }, () => postAuth({ password: "wrong" }, ip)));
+    expect(responses.every((r) => r.status === 403)).toBe(true);
+    const row = await env.DB.prepare("SELECT failures, locked_until FROM login_attempts WHERE ip = ?").bind(ip)
+      .first<{ failures: number; locked_until: string | null }>();
+    // Every burst guess is counted (10 locks); a read-modify-write race would land near 1.
+    expect(row!.failures).toBeGreaterThanOrEqual(10);
+    expect(row!.failures).toBeLessThanOrEqual(attempts);
+    expect(row!.locked_until).not.toBeNull();
+    expect(Date.parse(row!.locked_until!)).toBeGreaterThan(Date.now());
+    // Locked: even the right password is refused for this IP.
+    expect((await postAuth({ password: PASSWORD }, ip)).status).toBe(403);
+  });
+
+  it("an expired window resets the counter to a single failure", async () => {
+    const ip = "203.0.113.103";
+    for (let i = 0; i < 9; i++) await postAuth({ password: "wrong" }, ip);
+    await env.DB.prepare("UPDATE login_attempts SET window_start = ?, locked_until = NULL WHERE ip = ?")
+      .bind(new Date(Date.now() - 16 * 60_000).toISOString(), ip).run();
+    await postAuth({ password: "wrong" }, ip);
+    const row = await env.DB.prepare("SELECT failures, locked_until FROM login_attempts WHERE ip = ?").bind(ip)
+      .first<{ failures: number; locked_until: string | null }>();
+    expect(row!.failures).toBe(1);
+    expect(row!.locked_until).toBeNull();
   });
 
   it("a successful login clears the failure counter", async () => {

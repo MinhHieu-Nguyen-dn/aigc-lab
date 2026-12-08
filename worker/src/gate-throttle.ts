@@ -11,25 +11,35 @@ const MAX_FAILURES = 10;
 const LOCKOUT_MS = 15 * 60_000;
 const PRUNE_AFTER_MS = 24 * 3600_000;
 
-interface AttemptRow { failures: number; window_start: string }
+export interface LoginFailureState { failures: number; lockedUntil: string | null }
 
 export async function isLoginLocked(db: D1Database, ip: string): Promise<boolean> {
   return !!(await first(db, "SELECT 1 FROM login_attempts WHERE ip = ? AND locked_until > ?", ip, new Date().toISOString()));
 }
 
-export async function recordLoginFailure(db: D1Database, ip: string): Promise<void> {
+/**
+ * One atomic upsert: the increment, window reset and lockout are computed in SQL against
+ * the stored row (ISO-8601 UTC strings compare chronologically), so parallel wrong-password
+ * bursts cannot interleave a read-modify-write and slip extra guesses past the lockout.
+ * SQLite evaluates every DO UPDATE expression against the pre-update row, so the lockout
+ * CASE sees the same old window_start/failures as the increment CASE.
+ */
+export async function recordLoginFailure(db: D1Database, ip: string): Promise<LoginFailureState> {
   const now = Date.now();
-  const row = await first<AttemptRow>(db, "SELECT failures, window_start FROM login_attempts WHERE ip = ?", ip);
-  const fresh = !row || now - Date.parse(row.window_start) > WINDOW_MS;
-  const failures = fresh ? 1 : row.failures + 1;
-  const windowStart = fresh ? new Date(now).toISOString() : row.window_start;
-  const lockedUntil = failures >= MAX_FAILURES ? new Date(now + LOCKOUT_MS).toISOString() : null;
-  await run(db,
-    `INSERT INTO login_attempts (ip, failures, window_start, locked_until) VALUES (?, ?, ?, ?)
-     ON CONFLICT(ip) DO UPDATE SET failures = excluded.failures, window_start = excluded.window_start, locked_until = excluded.locked_until`,
-    ip, failures, windowStart, lockedUntil);
+  const nowIso = new Date(now).toISOString();
+  const windowCutoff = new Date(now - WINDOW_MS).toISOString();
+  const lockUntil = new Date(now + LOCKOUT_MS).toISOString();
+  const row = await first<{ failures: number; locked_until: string | null }>(db,
+    `INSERT INTO login_attempts (ip, failures, window_start, locked_until) VALUES (?, 1, ?, NULL)
+     ON CONFLICT(ip) DO UPDATE SET
+       failures = CASE WHEN window_start < ? THEN 1 ELSE failures + 1 END,
+       window_start = CASE WHEN window_start < ? THEN excluded.window_start ELSE window_start END,
+       locked_until = CASE WHEN (CASE WHEN window_start < ? THEN 1 ELSE failures + 1 END) >= ? THEN ? ELSE NULL END
+     RETURNING failures, locked_until`,
+    ip, nowIso, windowCutoff, windowCutoff, windowCutoff, MAX_FAILURES, lockUntil);
   await run(db, "DELETE FROM login_attempts WHERE window_start < ? AND (locked_until IS NULL OR locked_until < ?)",
-    new Date(now - PRUNE_AFTER_MS).toISOString(), new Date(now).toISOString());
+    new Date(now - PRUNE_AFTER_MS).toISOString(), nowIso);
+  return { failures: row?.failures ?? 1, lockedUntil: row?.locked_until ?? null };
 }
 
 export async function clearLoginFailures(db: D1Database, ip: string): Promise<void> {
