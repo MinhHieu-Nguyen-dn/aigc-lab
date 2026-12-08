@@ -14,6 +14,7 @@ Provider facts below (parameters, limits, prices, model ids) change often. Check
 | HTTP call, connection probe, result download | `src/server/model-client.ts`                                 |
 | Run orchestration                | `src/server/runner.ts`                                                   |
 | Model entries (`apiModel`, price, ref limit, negative prompt) | `src/server/catalog-store.ts`               |
+| Provider list shared by every model type (only Model Studio today) | `src/server/model-providers.ts`        |
 | Size, `n`, seed rules            | `src/server/generation-params-validation.ts`                             |
 | Mock upstream for tests          | `scripts/mock-model-studio.ts`, `tests/`                                 |
 
@@ -35,15 +36,14 @@ interface ImageProvider {
 ```
 
 - `ProviderResult` normalises what the UI shows: images (bytes or URL), latency, request id, usage, rewritten prompt, raw response.
-- Add `provider` to `CatalogModel` (default `model-studio`, so existing catalogs keep working).
+- Already in place: image, video and Aidge translation models carry a `provider` (an absent value means `model-studio`, so existing catalogs keep working), and `GET /api/model-providers` lists the registered providers. The `ImageProvider` interface itself does not exist yet.
 - `credentials.json` becomes `{ version: 2, providers: { <id>: { global, projects } } }`, migrated in place from the current shape on first start. The file stays mode `0600`.
 - `providers/model-studio/` holds the moved code; `runner.ts` only looks a provider up by `model.provider`.
 - Done when: all existing tests pass unchanged apart from import paths, and a catalog with only Model Studio behaves exactly as before.
 
 ## Phase 2: provider-aware UI
 
-- Settings: one credentials card per provider (global and per-project override, connection test on save).
-- Catalog editor: `provider` column; models of a provider without credentials are flagged.
+- Settings: Global settings has a Models tab (models grouped by provider) and a Credentials tab. Remaining work: one credentials card per provider (global and per-project override, connection test on save), and flagging models of a provider without credentials.
 - Task form: size and parameter fields are rendered from `capabilities()` (free `w*h` for Model Studio, preset sizes and quality for others) instead of being hard-coded.
 - Result card and History: show the provider; per-model counts stay keyed by model.
 
@@ -78,4 +78,4 @@ Each provider is one folder implementing `ImageProvider`, one mock for tests and
 
 ## Non-goals
 
-Multi-user accounts, hosted deployment and prompt libraries stay out of scope. Video generation shipped as the Video Lab (Model Studio video models: Wan 3.0, HappyWan, PixVerse V6, Vidu) with async submit-and-poll jobs, a compare view and a leaderboard. The tool remains a single-user local app bound to loopback.
+Multi-user accounts and prompt libraries stay out of scope. Video generation shipped as the Video Lab (Model Studio video models: Wan 3.0, HappyWan, PixVerse V6, Vidu) with async submit-and-poll jobs, a compare view and a leaderboard. The Bun app remains a single-user local app bound to loopback. The Cloudflare Workers port in `worker/` is a hosted deployment behind one shared password (no user accounts); see "Deploy to Cloudflare" in the [README](../README.md#deploy-to-cloudflare).

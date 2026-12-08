@@ -11,21 +11,24 @@ Everything runs on your machine: a Bun server bound to `127.0.0.1`, a SQLite fil
 ## Features
 
 - **Projects and tasks** to organise experiments; everything persists across restarts.
-- **Credentials** (endpoint + API key) globally or overridden per project, with a no-cost connection test on save.
+- **Global settings** has two tabs. **Models** holds the model registry; **Credentials** holds the Model Studio and Aidge endpoints and keys, with a no-cost connection test on save. Model Studio credentials can be overridden per project. See [Credentials](#credentials) for where each value comes from.
 - **Side-by-side comparison**: one task runs the same inputs on one or more models in parallel. A failure on one model never affects the others.
 - **Per-model stats**: latency, request id, actual size, file size, image count, seed, rewritten prompt, raw usage and estimated cost.
 - **API request per result**: a collapsible "API request" block (method, URL, headers with the key hidden, JSON body) under each result, also in the image viewer (press `r`) and in History.
 - **Ordered reference images** with `@` mentions in the prompt, an editable template (`image 1`, `image 2`, …) and a "View request" panel that shows the exact payload.
-- **Editable model catalog**: API model id, price per image, reference-image limit, negative-prompt support.
+- **Model registry** (Global settings → **Models**): one tab per model type (Image generation, Video generation, Aidge translation). Models are grouped by provider, and each one is added, edited, duplicated or deleted through a form. Alibaba Cloud Model Studio is the only provider today; a new provider needs a request adapter first ([src/server/model-providers.ts](src/server/model-providers.ts)).
+  - API: `GET /api/model-providers` lists providers; `GET`/`PUT /api/catalog`, `/api/video-catalog` and `/api/translation-catalog` read and replace each type's catalog (the translation body is `{ models }`). Routes: [src/server/routes/catalog-compile-run-routes.ts](src/server/routes/catalog-compile-run-routes.ts) and [worker/src/routes/catalog.ts](worker/src/routes/catalog.ts).
+  - An Aidge translation model names an Aidge operation. An added operation must accept the same parameters and return the same response shape as the built-in one (`ImageTranslationPro` or `VideoTranslation`), because the request and result handling are shared. Cost estimates stay those of the built-in operations ([src/server/translation-catalog-store.ts](src/server/translation-catalog-store.ts)).
 - **History**: every image across projects, filterable by project, task, model, prompt-extend and rating; like/dislike (also with `l` / `k` in the viewer); arrow-key navigation; one-click ZIP of the filtered images.
 - **Video Lab**: video tasks run one input on several Model Studio video models at once. The prompt can hold ordered `@image`, `@video` and `@audio` references. The mode is picked from the inputs: text only → text-to-video, `@` references → reference-to-video, a first frame → image-to-video, first + last frame → keyframes. Models that cannot run the detected mode, resolution, duration, ratio or reference count are greyed out with the reason, and each shows its estimated cost.
-  - Default video catalog (editable in Global settings): Wan 3.0 Video and Video Prime, HappyWan and HappyWan Prime (`happywan`, `happywan-prime`; up to 45 s), PixVerse V6 (t2v, it2v, kf2v, r2v), Vidu Q3 Mix / Ad / Drama (r2v) and Vidu Q2 Pro Fast (i2v). PixVerse and Vidu must be activated in the Model Studio console first.
+  - Default video catalog (editable in Global settings): Wan 3.0 Video and Video Prime, HappyWan and HappyWan Prime (`happywan`, `happywan-prime`; up to 45 s; sent in the Wan 3.0 request format, which has not yet been verified with a real call), PixVerse V6 (t2v, it2v, kf2v, r2v), Vidu Q3 Mix / Ad / Drama (r2v) and Vidu Q2 Pro Fast (i2v). PixVerse and Vidu must be activated in the Model Studio console first.
   - Jobs are submitted asynchronously and polled; polling resumes after a restart. Local references reach the API as base64 (Wan images) or through a DashScope temporary upload (`oss://`). Reference files are snapshotted into `runs/<runId>/inputs/` when the run starts, so editing refs while models wait does not change that run. Each MP4 is saved under `images/projects/…/runs/<runId>/` with its latency, cost, request id and API request.
 - **Compare view** (image and video runs): a sortable stats table with the fastest and cheapest results highlighted; focus mode for 2–4 results side by side with synced play, seek, restart and mute; blind mode that hides model names as "Model A/B/…" until you reveal them; like/dislike on images and videos.
 - **Leaderboard**: per-model like rate, failure rate, average latency and average cost for image or video runs, scoped to all projects, the current project or the current task.
 - **Translation tools** (sidebar **Tools** group, backed by Alibaba Cloud Aidge):
   - **Image Translation** (Aidge ImageTranslationPro): synchronous, with a before/after comparison of the original and translated image.
   - **Video Translation** (Aidge VideoTranslation): asynchronous; the server polls for the result and resumes polling after a restart.
+  - `POST /api/translations/image` and `/api/translations/video` accept an optional `model` key naming a translation model of that kind; without it, the first one is used ([src/server/translation-job-service.ts](src/server/translation-job-service.ts)).
   - Results are downloaded to `images/translations/<jobId>/` (served under `/files/translations/…`), so they outlive Aidge's expiring links. Inputs must be **public URLs**: Aidge downloads them itself and cannot reach `localhost`.
 - **Ad canvas** (sidebar **Tools** → **Ad canvas**, `/canvas/`): a node canvas that turns a product brief into a finished video ad (concept → assets → storyboard → shots → edit → final cut).
   - It calls Model Studio through the server proxy `/canvas/proxy/*` with the credentials saved in **Global settings**; the browser never holds the key. Only the chat, AIGC, task, model-list and upload paths are forwarded.
@@ -48,7 +51,7 @@ bun install
 bun start
 ```
 
-Open <http://127.0.0.1:4173>, click **Global settings**, and enter your Model Studio endpoint and API key. The endpoint can be a bare host such as `ws-<id>.ap-southeast-1.maas.aliyuncs.com` or a base URL ending in `/api/v1` or `/compatible-mode/v1`; the generation path is added for you.
+Open <http://127.0.0.1:4173>, open **Global settings** → **Credentials**, and enter your Model Studio endpoint and API key. The endpoint can be a bare host such as `ws-<id>.ap-southeast-1.maas.aliyuncs.com` or a base URL ending in `/api/v1` or `/compatible-mode/v1`; the generation path is added for you.
 
 No key yet? Try the UI against the bundled mock server:
 
@@ -58,7 +61,7 @@ bun run mock        # http://127.0.0.1:4199, API key: good-key
 
 Then set the endpoint to `http://127.0.0.1:4199`.
 
-For Image and Video Translation, add an Aidge API key in **Global settings** under **Aidge credentials (Image & Video Translation)**. **Save & test** runs a no-cost probe request before you translate anything.
+For Image and Video Translation, add an Aidge API key in **Global settings** → **Credentials**. **Save & test** runs a no-cost probe request before you translate anything.
 
 ## Configuration
 
@@ -67,10 +70,19 @@ For Image and Video Translation, add an Aidge API key in **Global settings** und
 | `PORT`       | `4173`     | Port on `127.0.0.1`              |
 | `IMAGES_DIR` | `./images` | Where all data is stored         |
 | `PUBLIC_DIR` | `./public` | Frontend files served to the UI  |
-| `AIDGE_API_KEY` | none | Aidge key used when none is saved in Global settings |
-| `AIDGE_ENDPOINT` | `https://aidge.ap-southeast-1.aliyuncs.com` | Aidge endpoint used when none is saved in Global settings |
+| `AIDGE_API_KEY` | none | Aidge key used when none is saved (see [Credentials](#credentials)) |
+| `AIDGE_ENDPOINT` | `https://aidge.ap-southeast-1.aliyuncs.com` | Aidge endpoint used when none is saved |
 
 Data layout: `images/studio.db` (SQLite), `images/credentials.json` and `images/aidge-credentials.json` (both mode `0600`), `images/projects/<project>/tasks/<task>/…` (reference and generated images), `images/translations/<jobId>/…` (translated images and videos).
+
+## Credentials
+
+**Local Bun app.** Both sets of credentials are editable in Global settings → Credentials.
+
+- Model Studio: `images/credentials.json`, with a global entry and optional per-project overrides. There is no environment-variable fallback ([src/server/model-studio-auth-store.ts](src/server/model-studio-auth-store.ts)).
+- Aidge: `images/aidge-credentials.json`. Without a saved key, `AIDGE_API_KEY` is used, but only when the effective endpoint has the same origin as `AIDGE_ENDPOINT` (or the default endpoint), so the env key is never sent to a different host. Without a saved endpoint, `AIDGE_ENDPOINT` is used, else `https://aidge.ap-southeast-1.aliyuncs.com` ([src/server/aidge-auth-store.ts](src/server/aidge-auth-store.ts)).
+
+**Cloudflare Worker.** Credentials come only from the Worker secrets `MODEL_STUDIO_ENDPOINT`, `MODEL_STUDIO_API_KEY`, `AIDGE_ENDPOINT`, `AIDGE_API_KEY` and `AIDGE_AUTH_MODE` ([worker/src/context.ts](worker/src/context.ts)). The Credentials tab is read-only there and saving is refused ([worker/src/routes/credentials.ts](worker/src/routes/credentials.ts)). Change a value with `npx wrangler secret put <NAME>` from `worker/`, or run `node worker/scripts/set-secrets.mjs [imagesDir]`, which copies the local app's global Model Studio and Aidge values into those secrets without printing them.
 
 ## Development
 
@@ -86,7 +98,7 @@ Backend code is in `src/server/`, the frontend in `public/`. See [CONTRIBUTING.m
 
 ## Security notes
 
-This is a single-user local tool, not a hosted service. It only listens on loopback, rejects foreign `Host` and `Origin` headers, and masks API keys in every response. Keys are stored in plain text in `images/credentials.json` and `images/aidge-credentials.json` (readable only by you), so do not commit or share the `images/` folder, and do not expose the port to a network. To report a vulnerability see [SECURITY.md](SECURITY.md).
+The Bun app is a single-user local tool. It only listens on loopback, rejects foreign `Host` and `Origin` headers, and masks API keys in every response. Keys are stored in plain text in `images/credentials.json` and `images/aidge-credentials.json` (readable only by you), so do not commit or share the `images/` folder, and do not expose the port to a network. To report a vulnerability see [SECURITY.md](SECURITY.md).
 
 ## Deploy to Cloudflare
 
@@ -104,18 +116,9 @@ detection, validation, prompt compiler, cost math) from `src/server`.
 | R2 bucket | `aigc-lab-media` | `assets/` (72 h retention) and `demos/` (permanent) |
 | Custom domain | `aigc-lab.aisa-vnm-ali.hieunm.fyi` | TLS + DNS created by the Workers custom-domain route |
 
-**Secrets** (names only — values are never committed or printed):
-`ACCESS_PASSWORD`, `MODEL_STUDIO_ENDPOINT`, `MODEL_STUDIO_API_KEY`,
-`AIDGE_ENDPOINT`, `AIDGE_API_KEY`, `AIDGE_AUTH_MODE`.
-Set each with `npx wrangler secret put <NAME>` from `worker/`, or pipe the local Bun app's
-credential files without echoing values:
-
-```sh
-node worker/scripts/set-secrets.mjs [imagesDir]   # prints only "set <NAME>: ok"
-```
-
-On the Worker deployment the Settings page shows credentials as **server-managed**; no
-endpoint ever returns a key.
+**Secrets** (names only — values are never committed or printed): `ACCESS_PASSWORD` for
+the gate, set with `npx wrangler secret put ACCESS_PASSWORD` from `worker/`, plus the upstream
+credential secrets described in [Credentials](#credentials). No endpoint ever returns a key.
 
 **Deploy** (Wrangler 4.x, logged in):
 
