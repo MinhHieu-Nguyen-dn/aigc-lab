@@ -9,6 +9,7 @@ import { flushAutosave } from './modules/task-autosave.js';
 import { renderSidebar } from './modules/sidebar-and-task-tabs.js';
 import { mountSettingsView, mountProjectView } from './modules/main-views.js';
 import { mountHistoryView } from './modules/history-view.js';
+import { mountLeaderboardView } from './modules/leaderboard-view.js';
 import { mountImageTranslationView } from './modules/image-translation-view.js';
 import { mountVideoTranslationView } from './modules/video-translation-view.js';
 import {
@@ -22,6 +23,7 @@ const main = document.getElementById('main');
 const VIEWS = {
   settings: { button: 'open-settings', mount: mountSettingsView },
   history: { button: 'open-history', mount: mountHistoryView },
+  leaderboard: { button: 'open-leaderboard', mount: mountLeaderboardView },
   'image-translation': { button: 'open-image-translation', mount: mountImageTranslationView },
   'video-translation': { button: 'open-video-translation', mount: mountVideoTranslationView },
 };

@@ -18,6 +18,11 @@ Everything runs on your machine: a Bun server bound to `127.0.0.1`, a SQLite fil
 - **Ordered reference images** with `@` mentions in the prompt, an editable template (`image 1`, `image 2`, …) and a "View request" panel that shows the exact payload.
 - **Editable model catalog**: API model id, price per image, reference-image limit, negative-prompt support.
 - **History**: every image across projects, filterable by project, task, model, prompt-extend and rating; like/dislike (also with `l` / `k` in the viewer); arrow-key navigation; one-click ZIP of the filtered images.
+- **Video Lab**: video tasks run one input on several Model Studio video models at once. The prompt can hold ordered `@image`, `@video` and `@audio` references. The mode is picked from the inputs: text only → text-to-video, `@` references → reference-to-video, a first frame → image-to-video, first + last frame → keyframes. Models that cannot run the detected mode, resolution, duration, ratio or reference count are greyed out with the reason, and each shows its estimated cost.
+  - Default video catalog (editable in Global settings): Wan 3.0 Video and Video Prime, HappyWan Video and Video Prime (marked unreleased; they fail gracefully until available), PixVerse V6 (t2v, it2v, kf2v, r2v), Vidu Q3 Mix / Ad / Drama (r2v) and Vidu Q2 Pro Fast (i2v). PixVerse and Vidu must be activated in the Model Studio console first.
+  - Jobs are submitted asynchronously and polled; polling resumes after a restart. Local references reach the API as base64 (Wan images) or through a DashScope temporary upload (`oss://`). Reference files are snapshotted into `runs/<runId>/inputs/` when the run starts, so editing refs while models wait does not change that run. Each MP4 is saved under `images/projects/…/runs/<runId>/` with its latency, cost, request id and API request.
+- **Compare view** (image and video runs): a sortable stats table with the fastest and cheapest results highlighted; focus mode for 2–4 results side by side with synced play, seek, restart and mute; blind mode that hides model names as "Model A/B/…" until you reveal them; like/dislike on images and videos.
+- **Leaderboard**: per-model like rate, failure rate, average latency and average cost for image or video runs, scoped to all projects, the current project or the current task.
 - **Translation tools** (sidebar **Tools** group, backed by Alibaba Cloud Aidge):
   - **Image Translation** (Aidge ImageTranslationPro): synchronous, with a before/after comparison of the original and translated image.
   - **Video Translation** (Aidge VideoTranslation): asynchronous; the server polls for the result and resumes polling after a restart.
@@ -89,7 +94,7 @@ The next goal is to support more providers behind a single interface, so any tas
 | 2     | Provider-aware UI: credentials per provider, parameters driven by each model's capabilities   | Planned |
 | 3     | **OpenAI GPT Image** (generate and edit, base64 results, token-based cost)                    | Planned |
 | 4     | More providers: Google Gemini image models, ByteDance Seedream, Black Forest Labs FLUX, Stability AI, any OpenAI-compatible endpoint | Ideas   |
-| 5     | Async jobs, cancel a run, token-based cost for every provider, import/export                  | Ideas   |
+| 5     | Async jobs (done for video), cancel a run, token-based cost for every provider, import/export                  | Ideas   |
 
 Design details, the proposed interface and the file-by-file migration plan are in [docs/roadmap.md](docs/roadmap.md). Provider requests and contributions are welcome.
 

@@ -36,8 +36,11 @@ export function isHttpUrl(value: string): boolean {
 
 const formatMb = (bytes: number) => `${Math.round(bytes / 1024 / 1024)}MB`;
 
-/** Streams `url` to `dest` (via a `.part` file). Returns the byte count and the response content type. */
-export async function downloadToFile(url: string, dest: string, maxBytes: number, timeoutMs: number): Promise<{ bytes: number; contentType: string }> {
+/**
+ * Streams `url` to `dest` (via a `.part` file). Returns the byte count and the response content type.
+ * `stop` (optional) aborts the download together with the timeout.
+ */
+export async function downloadToFile(url: string, dest: string, maxBytes: number, timeoutMs: number, stop?: AbortSignal): Promise<{ bytes: number; contentType: string }> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -45,7 +48,8 @@ export async function downloadToFile(url: string, dest: string, maxBytes: number
     throw new Error("Invalid download URL");
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Download URL must be http(s)");
-  const res = await fetch(parsed, { signal: AbortSignal.timeout(timeoutMs) });
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const res = await fetch(parsed, { signal: stop ? AbortSignal.any([timeout, stop]) : timeout });
   if (!res.ok) throw new Error(`Download failed with HTTP ${res.status}`);
   if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error(`Download exceeds ${formatMb(maxBytes)}`);
   const contentType = res.headers.get("content-type") ?? "";

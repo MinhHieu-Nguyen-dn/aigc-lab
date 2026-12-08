@@ -1,5 +1,6 @@
 /**
- * Generation parameter fields: size, n (1-6), optional seed, prompt_extend.
+ * Generation parameter fields: size, n (1-6), optional seed, prompt_extend (the last two are
+ * exported for the video editor).
  * Each valid change calls save(fields); invalid input shows an inline error and is not saved.
  */
 import { h } from './dom-helpers.js';
@@ -13,6 +14,15 @@ export function createTaskParamsFields(task, save) {
   const n = h('select', { 'aria-label': 'Images per model', onChange: (e) => save({ n: Number(e.target.value) }) },
     [1, 2, 3, 4, 5, 6].map((v) => h('option', { value: String(v), selected: v === Number(task.n ?? 1) }, String(v))));
 
+  return h('div', { class: 'params-grid' },
+    size,
+    h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Images per model (n)'), n),
+    createSeedField(task, save),
+    createPromptExtendField(task, save));
+}
+
+/** Optional seed (0..2^31-1); invalid input shows an inline error and is not saved. Shared by video tasks. */
+export function createSeedField(task, save) {
   const seedError = h('p', { class: 'field-note error', hidden: true });
   const seed = h('input', {
     type: 'number', min: 0, max: MAX_SEED, step: 1, placeholder: 'Random',
@@ -26,16 +36,15 @@ export function createTaskParamsFields(task, save) {
       if (valid) save({ seed: raw === '' ? null : value });
     },
   });
+  return h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Seed (optional)'), seed, seedError);
+}
 
+/** prompt_extend checkbox. Shared by video tasks. */
+export function createPromptExtendField(task, save) {
   const extend = h('input', {
     type: 'checkbox', checked: Boolean(task.promptExtend),
     onChange: (e) => save({ promptExtend: e.target.checked }),
   });
-
-  return h('div', { class: 'params-grid' },
-    size,
-    h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Images per model (n)'), n),
-    h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Seed (optional)'), seed, seedError),
-    h('label', { class: 'check-field' }, extend,
-      h('span', {}, 'Prompt extend', h('small', { class: 'muted block' }, 'Let the model rewrite/expand the prompt'))));
+  return h('label', { class: 'check-field' }, extend,
+    h('span', {}, 'Prompt extend', h('small', { class: 'muted block' }, 'Let the model rewrite/expand the prompt')));
 }

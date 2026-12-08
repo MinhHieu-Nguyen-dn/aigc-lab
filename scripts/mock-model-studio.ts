@@ -14,11 +14,13 @@
  *  - model id containing "noimg"/"partial" -> 200, but image downloads 404 (all / the 2nd one); for testing
  *  - otherwise, after a per-model latency -> 200 with n PNG URLs (solid colour per model, honours parameters.size),
  *    usage {width,height,image_count} and request_id. Images are served by this mock at /images/...
+ * Video synthesis, task polling, temporary uploads and MP4 downloads: see mock-model-studio-video.ts.
  * Other paths -> 404. Latency env: MOCK_LATENCY_MS (default for unknown models, 400) and
  * MOCK_LATENCIES="qwen-image-3.0=800,qwen-image-2.1-turbo=1500" (per-model overrides).
  * Debug: GET /__mock/requests lists received generation requests; DELETE clears them.
  */
 import { deflateSync } from "node:zlib";
+import { createMockVideoState, handleVideoMock } from "./mock-model-studio-video.ts";
 
 export const MOCK_GENERATION_PATH = "/api/v1/services/aigc/multimodal-generation/generation";
 export const MOCK_GOOD_KEY = "good-key";
@@ -111,6 +113,7 @@ function validateBody(body: unknown): string | null {
 
 export function startMockModelStudio(opts: MockOptions = {}) {
   const requests: MockRequestRecord[] = [];
+  const video = createMockVideoState();
   // Per-model override > built-in default for the 4 known ids > default for unknown ids.
   const latencyFor = (model: string) => opts.latencies?.[model] ?? DEFAULT_LATENCIES[model] ?? opts.defaultLatencyMs ?? 400;
 
@@ -128,6 +131,8 @@ export function startMockModelStudio(opts: MockOptions = {}) {
         if (imgModel.includes("noimg") || (imgModel.includes("partial") && Number(img[4]) === 1)) return new Response("gone", { status: 404 });
         return new Response(new Uint8Array(solidPng(w, h, colourFor(decodeURIComponent(img[1]), Number(img[4])))), { headers: { "content-type": "image/png" } });
       }
+      const videoResponse = await handleVideoMock(req, url, video, `http://127.0.0.1:${server.port}`, MOCK_GOOD_KEY);
+      if (videoResponse) return videoResponse;
       if (url.pathname === "/__mock/requests") {
         if (req.method === "DELETE") requests.length = 0;
         return Response.json(requests);
@@ -185,6 +190,8 @@ export function startMockModelStudio(opts: MockOptions = {}) {
     url: `http://127.0.0.1:${server.port}`,
     endpoint: `http://127.0.0.1:${server.port}${MOCK_GENERATION_PATH}`,
     requests,
+    /** Video synthesis requests, uploads and task controls (`hold`, `succeedAfterPolls`). */
+    video,
     stop: () => server.stop(true),
   };
 }

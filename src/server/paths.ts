@@ -5,6 +5,7 @@
  *   <images>/studio.db, <images>/credentials.json
  *   <images>/projects/<pid>/tasks/<tid>/refs/<refId>.<ext>
  *   <images>/projects/<pid>/tasks/<tid>/runs/<runId>/<modelKey>-<i>.<ext>
+ *   <images>/projects/<pid>/tasks/<tid>/runs/<runId>/inputs/<refId>.<ext>   (video run ref snapshot)
  * Only files under `projects/` are ever exposed via `/files/*`.
  */
 import { resolve, sep, relative } from "node:path";

@@ -1,5 +1,6 @@
 /**
- * Task workspace: toolbar (name, autosave status, rename/delete), editor form and results.
+ * Task workspace: toolbar (name, kind, autosave status, rename/delete), editor form and results.
+ * Video tasks mount the video editor and compile view; image tasks keep the image editor.
  * Returns a dispose function that unsubscribes listeners.
  */
 import { h, button } from './dom-helpers.js';
@@ -9,6 +10,8 @@ import { createTaskEditorForm } from './task-editor-form.js';
 import { createRunResultsView } from './run-results-view.js';
 import { startRun, loadRuns } from './run-controller.js';
 import { openCompileRequest } from './compile-request-view.js';
+import { createVideoTaskEditorForm } from './video-task-editor-form.js';
+import { openVideoCompileRequest } from './video-compile-request-view.js';
 import { applyRunInputs } from './rerun-with-inputs.js';
 import { renameTask, deleteTask } from './navigation-controller.js';
 
@@ -21,15 +24,16 @@ export function mountTaskWorkspace(host, task) {
     saveStatus.dataset.state = status;
   });
 
-  const form = createTaskEditorForm(task, {
-    onRun: () => startRun(task),
-    onCompile: () => openCompileRequest(task),
-  });
+  const isVideo = task.kind === 'video';
+  const form = isVideo
+    ? createVideoTaskEditorForm(task, { onRun: () => startRun(task), onCompile: () => openVideoCompileRequest(task) })
+    : createTaskEditorForm(task, { onRun: () => startRun(task), onCompile: () => openCompileRequest(task) });
   const results = createRunResultsView({ onRerun: (run) => applyRunInputs(task, run) });
 
   host.append(
     h('div', { class: 'task-toolbar row between' },
-      h('div', { class: 'row' }, h('h2', {}, task.name), saveStatus),
+      h('div', { class: 'row' }, h('h2', {}, task.name),
+        h('span', { class: `badge kind-badge kind-${isVideo ? 'video' : 'image'}` }, isVideo ? 'Video task' : 'Image task'), saveStatus),
       h('div', { class: 'row' },
         button('Rename task', () => renameTask(task.id), { variant: 'ghost' }),
         button('Delete task', () => deleteTask(task.id), { variant: 'ghost danger' }))),

@@ -19,6 +19,8 @@ import { registerRefRoutes } from "./routes/ref-routes.ts";
 import { registerAidgeTranslationRoutes } from "./routes/aidge-translation-routes.ts";
 import { serveImagesFile, servePublic } from "./static-files.ts";
 import { DEFAULT_POLL_INTERVAL_MS, recoverTranslationJobs, stopTranslationPolling } from "./translation-video-poller.ts";
+import { DEFAULT_VIDEO_POLL_INTERVAL_MS, resumeVideoPolling, stopVideoPolling } from "./video-task-poller.ts";
+import { registerLeaderboardRoutes } from "./routes/leaderboard-routes.ts";
 
 export interface AppOptions {
   imagesDir: string;
@@ -26,24 +28,29 @@ export interface AppOptions {
   port: number;
   /** Delay between Aidge video task status queries (default 10s; tests use a few ms). */
   translationPollIntervalMs?: number;
+  /** Delay between Model Studio video task status queries (default 15s; tests use a few ms). */
+  videoPollIntervalMs?: number;
 }
 
 export interface RunningApp {
   ctx: AppContext;
   server: Server<undefined>;
   url: string;
-  /** Stops translation pollers, waits for in-flight runs, then stops the server and closes the DB. */
+  /** Stops translation and video pollers, waits for in-flight runs, then stops the server and closes the DB. */
   stop(): Promise<void>;
 }
 
-export function createContext(imagesDir: string, publicDir: string, translationPollIntervalMs = DEFAULT_POLL_INTERVAL_MS): AppContext {
+export function createContext(
+  imagesDir: string, publicDir: string, translationPollIntervalMs = DEFAULT_POLL_INTERVAL_MS, videoPollIntervalMs = DEFAULT_VIDEO_POLL_INTERVAL_MS,
+): AppContext {
   const absImages = resolve(imagesDir);
   mkdirSync(resolve(absImages, "projects"), { recursive: true });
   const ctx: AppContext = {
     db: openDatabase(absImages), imagesDir: absImages, publicDir: resolve(publicDir), pendingRuns: new Set(),
     translationPolling: { intervalMs: translationPollIntervalMs, timers: new Map(), failingSince: new Map(), stopped: false },
+    videoPolling: { intervalMs: videoPollIntervalMs, timers: new Map(), failingSince: new Map(), activeSlots: new Map(), waiting: new Map(), stopped: false, abort: new AbortController() },
   };
-  recoverInterruptedRuns(ctx);
+  resumeVideoPolling(ctx, recoverInterruptedRuns(ctx));
   recoverTranslationJobs(ctx);
   return ctx;
 }
@@ -56,6 +63,7 @@ export function buildRouter(): Router {
   registerCatalogCompileRunRoutes(router);
   registerImageRatingHistoryRoutes(router);
   registerAidgeTranslationRoutes(router);
+  registerLeaderboardRoutes(router);
   return router;
 }
 
@@ -67,14 +75,14 @@ function withFramingProtection(res: Response): Response {
 }
 
 export function startApp(opts: AppOptions): RunningApp {
-  const ctx = createContext(opts.imagesDir, opts.publicDir, opts.translationPollIntervalMs);
+  const ctx = createContext(opts.imagesDir, opts.publicDir, opts.translationPollIntervalMs, opts.videoPollIntervalMs);
   const router = buildRouter();
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: opts.port,
     idleTimeout: 60,
-    // Largest legitimate body is a 50MB image upload (scaled down server-side) plus multipart overhead.
-    maxRequestBodySize: 64 * 1024 * 1024,
+    // Largest legitimate body is a 100MB video reference upload plus multipart overhead.
+    maxRequestBodySize: 128 * 1024 * 1024,
     async fetch(req) {
       const rejected = rejectForeignRequest(req, server.port ?? opts.port);
       if (rejected) return withFramingProtection(rejected);
@@ -96,8 +104,9 @@ export function startApp(opts: AppOptions): RunningApp {
     server,
     url: `http://127.0.0.1:${server.port}`,
     async stop() {
-      // Video jobs keep their TaskId and resume polling on the next start.
+      // Async video jobs (translation and generation) keep their task id and resume polling on the next start.
       stopTranslationPolling(ctx);
+      stopVideoPolling(ctx);
       await Promise.allSettled([...ctx.pendingRuns]);
       await server.stop(true);
       ctx.db.close();

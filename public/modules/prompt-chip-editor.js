@@ -5,6 +5,8 @@
  * - Enter inserts a newline; Backspace/Delete next to a chip removes it as a unit.
  * - Paste inserts plain text only (image files bubble up to the reference uploader).
  * - Chip labels follow the current ref order via refreshChips(); stripRef() removes chips.
+ * - Optional `labelFor(refId, refs)` returns { label, media } for a ref (video tasks number chips
+ *   per media type); by default chips are "Image N" by position. `filesFrom` picks dropped files.
  */
 import { h } from './dom-helpers.js';
 import { imageFilesFrom } from './ref-upload.js';
@@ -16,13 +18,20 @@ import {
   placeCaret, insertNodeAtCaret, removeAdjacentChip, caretRect,
 } from './contenteditable-caret-helpers.js';
 
-export function createPromptChipEditor({ value, getRefs, onChange, onFiles }) {
+const defaultLabelFor = (refId, refs) => {
+  const index = refs.findIndex((r) => r.id === refId);
+  return index >= 0 ? { label: `Image ${index + 1}`, media: 'image' } : null;
+};
+
+export function createPromptChipEditor({
+  value, getRefs, onChange, onFiles, labelFor = defaultLabelFor, filesFrom = imageFilesFrom,
+  placeholder = 'Describe the image. Type @ to reference an uploaded image.', emptyText,
+}) {
   const root = h('div', {
     class: 'prompt-editor', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true',
-    'aria-label': 'Prompt', spellcheck: 'true',
-    'data-placeholder': 'Describe the image. Type @ to reference an uploaded image.',
+    'aria-label': 'Prompt', spellcheck: 'true', 'data-placeholder': placeholder,
   });
-  const picker = createMentionPicker({ onSelect: insertChip });
+  const picker = createMentionPicker({ onSelect: insertChip, emptyText });
   let lastValue = '';
   let mention = null; // { node, start, end, query } for the active "@query"
   let dismissed = null; // "@" the user escaped from; do not reopen for it
@@ -30,10 +39,11 @@ export function createPromptChipEditor({ value, getRefs, onChange, onFiles }) {
   /** Set chip text to its current 1-based position, or mark it dangling. */
   function labelChip(chip) {
     const refs = getRefs();
-    const index = refs.findIndex((r) => r.id === chip.dataset.refId);
-    chip.textContent = index >= 0 ? `@Image ${index + 1}` : '@Image ?';
-    chip.classList.toggle('dangling', index < 0);
-    chip.title = index >= 0 ? (refs[index].filename ?? '') : 'This reference image no longer exists';
+    const info = labelFor(chip.dataset.refId, refs);
+    const ref = info ? refs.find((r) => r.id === chip.dataset.refId) : null;
+    chip.textContent = info ? `@${info.label}` : '@Image ?';
+    chip.classList.toggle('dangling', !info);
+    chip.title = info ? (ref?.filename ?? '') : 'This reference no longer exists';
     return chip;
   }
   const makeChip = (refId) => labelChip(createChipElement(refId));
@@ -67,10 +77,18 @@ export function createPromptChipEditor({ value, getRefs, onChange, onFiles }) {
 
   function mentionItems(query) {
     const q = query.toLowerCase();
-    return getRefs()
-      .map((ref, i) => ({ id: ref.id, n: i + 1, url: ref.url, filename: ref.filename }))
-      .filter((it) => !q || `image ${it.n}`.startsWith(q) || `image${it.n}`.startsWith(q)
-        || String(it.n).startsWith(q) || String(it.filename ?? '').toLowerCase().includes(q));
+    const refs = getRefs();
+    return refs
+      .map((ref, i) => {
+        const info = labelFor(ref.id, refs) ?? { label: `Image ${i + 1}`, media: 'image' };
+        const n = Number(info.label.split(' ').pop()) || i + 1;
+        return { id: ref.id, n, label: info.label, media: info.media, url: ref.url, filename: ref.filename };
+      })
+      .filter((it) => {
+        const label = it.label.toLowerCase();
+        return !q || label.startsWith(q) || label.replace(/\s+/g, '').startsWith(q)
+          || String(it.n).startsWith(q) || String(it.filename ?? '').toLowerCase().includes(q);
+      });
   }
 
   /** Open/update the picker for the current caret, or close it when no "@query" is active. */
@@ -131,7 +149,7 @@ export function createPromptChipEditor({ value, getRefs, onChange, onFiles }) {
   root.addEventListener('click', () => { if (picker.isOpen()) updateMention(); });
   root.addEventListener('blur', closeMention);
   root.addEventListener('paste', (e) => {
-    if (imageFilesFrom(e.clipboardData).length) return; // handled by the document-level ref uploader
+    if (filesFrom(e.clipboardData).length) return; // handled by the document-level ref uploader
     e.preventDefault();
     const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n');
     if (!text) return;
@@ -142,7 +160,7 @@ export function createPromptChipEditor({ value, getRefs, onChange, onFiles }) {
   // Never let rich content be dropped in; dropped image files become reference images.
   root.addEventListener('drop', (e) => {
     e.preventDefault();
-    const files = imageFilesFrom(e.dataTransfer);
+    const files = filesFrom(e.dataTransfer);
     if (files.length) onFiles(files);
   });
 

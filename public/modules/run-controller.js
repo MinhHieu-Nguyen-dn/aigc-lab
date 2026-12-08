@@ -1,6 +1,7 @@
 /**
- * Runs: start (POST /api/tasks/:tid/runs), load history, and poll GET /api/runs/:rid
- * about every second until status is "done". Polling continues across task switches;
+ * Runs: start (POST /api/tasks/:tid/runs), load history, and poll GET /api/runs/:rid until
+ * status is "done" and no result is still pending/running: about every second for image runs,
+ * every 3 s for video runs (they can take minutes). Polling continues across task switches;
  * results only update state when the run belongs to the task currently shown.
  */
 import { state, emit } from './app-state.js';
@@ -10,6 +11,16 @@ import { flushAutosave } from './task-autosave.js';
 
 const polling = new Set();
 const MAX_POLL_FAILURES = 10;
+const IMAGE_POLL_MS = 1000;
+const VIDEO_POLL_MS = 3000;
+
+/** Rated outputs of a result: `videos` for video results, otherwise `images`. */
+export function ratedItems(result) {
+  return Array.isArray(result?.videos) && result.videos.length ? result.videos : (result?.images ?? []);
+}
+
+const isVideoRun = (run) => run?.kind === 'video' || (run?.results ?? []).some((r) => Array.isArray(r.videos) && r.videos.length);
+const isFinished = (run) => run.status === 'done' && !(run.results ?? []).some((r) => r.status === 'pending' || r.status === 'running');
 
 /** Ratings saved this session, so a poll response read before the save cannot revert them. */
 const savedRatings = new Map();
@@ -17,7 +28,7 @@ const ratingKey = (runId, modelKey, index) => `${runId}|${modelKey}|${index}`;
 
 function applySavedRatings(run) {
   for (const result of run.results ?? []) {
-    (result.images ?? []).forEach((image, index) => {
+    ratedItems(result).forEach((image, index) => {
       const key = ratingKey(run.id, result.modelKey, index);
       if (!savedRatings.has(key)) return;
       const rating = savedRatings.get(key);
@@ -47,23 +58,26 @@ function summarize(run) {
  */
 export function recordRating(runId, modelKey, index, rating) {
   savedRatings.set(ratingKey(runId, modelKey, index), rating);
-  const image = state.runs.find((r) => r.id === runId)?.results?.find((r) => r.modelKey === modelKey)?.images?.[index];
+  const result = state.runs.find((r) => r.id === runId)?.results?.find((r) => r.modelKey === modelKey);
+  const image = result ? ratedItems(result)[index] : undefined;
   if (!image) return;
   if (rating) image.rating = rating;
   else delete image.rating;
 }
 
-export function pollRun(runId) {
+export function pollRun(runId, { video = false } = {}) {
   if (polling.has(runId)) return;
   polling.add(runId);
   let failures = 0;
+  let interval = video ? VIDEO_POLL_MS : IMAGE_POLL_MS;
   const tick = async () => {
     try {
       const run = await api.get(`/api/runs/${enc(runId)}`);
       failures = 0;
       upsertRun(run);
       emit('runs');
-      if (run.status === 'done') {
+      if (isVideoRun(run)) interval = VIDEO_POLL_MS;
+      if (isFinished(run)) {
         polling.delete(runId);
         const { ok, failed, total } = summarize(run);
         showToast(`Run finished: ${ok}/${total} model${total === 1 ? '' : 's'} succeeded${failed ? `, ${failed} failed` : ''}.`,
@@ -83,9 +97,9 @@ export function pollRun(runId) {
         return;
       }
     }
-    setTimeout(tick, failures ? Math.min(1000 * 2 ** failures, 8000) : 1000);
+    setTimeout(tick, failures ? Math.min(1000 * 2 ** failures, 8000) : interval);
   };
-  setTimeout(tick, 1000);
+  setTimeout(tick, interval);
 }
 
 /** Load run history for a task (newest first) and resume polling unfinished runs. */
@@ -95,7 +109,7 @@ export async function loadRuns(taskId) {
     if (state.runsTaskId !== taskId) return;
     state.runs = runs;
     if (!runs.some((r) => r.id === state.selectedRunId)) state.selectedRunId = runs[0]?.id ?? null;
-    runs.filter((r) => r.status !== 'done').forEach((r) => pollRun(r.id));
+    runs.filter((r) => !isFinished(r)).forEach((r) => pollRun(r.id, { video: isVideoRun(r) }));
   } catch (err) {
     reportError(err, 'Could not load run history');
   }
@@ -116,7 +130,7 @@ export async function startRun(task) {
     upsertRun(run);
     state.selectedRunId = run.id;
     emit('runs');
-    if (run.status !== 'done') pollRun(run.id);
+    if (!isFinished(run)) pollRun(run.id, { video: isVideoRun(run) || task.kind === 'video' });
   } catch (err) {
     reportError(err, 'Run could not be started');
   }

@@ -44,6 +44,42 @@ export function promptText({ title, label, initial = '', confirmLabel = 'Save' }
   });
 }
 
+/**
+ * New task dialog: name plus Image / Video kind (radio group; kind cannot change later).
+ * Resolves to `{ name, kind }` or null if cancelled.
+ */
+export function promptNewTask({ initial = '' } = {}) {
+  return new Promise((resolve) => {
+    let result = null;
+    const input = h('input', { type: 'text', value: initial, maxlength: 200, required: true });
+    const kinds = [['image', 'Image', 'Compare image models'], ['video', 'Video', 'Compare video models (text, image, frames or references to video)']];
+    const radios = kinds.map(([value, label, hint], i) => h('label', { class: 'check-field kind-option' },
+      h('input', { type: 'radio', name: 'task-kind', value, checked: i === 0 }),
+      h('span', {}, label, h('small', { class: 'muted block' }, hint))));
+    const form = h('form', {
+      class: 'stack',
+      onSubmit: (e) => {
+        e.preventDefault();
+        const name = input.value.trim();
+        if (!name) { input.focus(); return; }
+        const kind = form.querySelector('input[name="task-kind"]:checked')?.value === 'video' ? 'video' : 'image';
+        result = { name, kind };
+        modal.close();
+      },
+    },
+    h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Task name'), input),
+    h('fieldset', { class: 'kind-fieldset stack' },
+      h('legend', { class: 'field-label' }, 'Task type'),
+      radios,
+      h('p', { class: 'field-note' }, 'The type cannot be changed after the task is created.')),
+    h('div', { class: 'row end' },
+      button('Cancel', () => modal.close()),
+      button('Create', null, { variant: 'primary', type: 'submit' })));
+    const modal = openModal({ title: 'New task', content: form, onClose: () => resolve(result) });
+    input.select();
+  });
+}
+
 /** Yes/no confirmation. Resolves true only when confirmed. */
 export function confirmAction({ title, message, confirmLabel = 'Delete', danger = true }) {
   return new Promise((resolve) => {

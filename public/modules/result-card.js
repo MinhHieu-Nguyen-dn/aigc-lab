@@ -2,6 +2,8 @@
  * Per-model result card: images (lightbox + download), status, latency, HTTP status,
  * request id, actual size, file size, image count, seed, rewritten prompt, est. cost,
  * raw usage JSON, error text, omitted params and the collapsible API request.
+ * Blind mode (`alias` set) shows the alias instead of the model and hides the API model,
+ * latency, download time, cost, usage and API request (they identify the model).
  */
 import { h, statusBadge } from './dom-helpers.js';
 import { formatMs, formatBytes, formatCost, formatElapsed, toEpochMs } from './format-helpers.js';
@@ -13,18 +15,21 @@ import { recordRating } from './run-controller.js';
 
 const ACTIVE_STATUSES = new Set(['pending', 'running']);
 
-function renderImages(result, run) {
+/** Metric labels that reveal the model (hidden in blind mode). */
+export const BLIND_HIDDEN_METRICS = new Set(['Latency', 'Submit latency', 'Download', 'Est. cost']);
+
+function renderImages(result, run, { alias, onRated }) {
   const images = Array.isArray(result.images) ? result.images : [];
   if (!images.length) return null;
   const items = images.map((img, i) => {
     const dims = img.width && img.height ? `${img.width}×${img.height}` : '';
     return {
       url: img.url, image: img, runId: run.id, modelKey: result.modelKey, index: i,
-      title: `${result.label || result.modelKey} · image ${i + 1}`, requestInfo: requestOf(result),
+      title: `${alias ?? (result.label || result.modelKey)} · image ${i + 1}`, requestInfo: alias ? null : requestOf(result),
       caption: [dims, img.bytes ? formatBytes(img.bytes) : ''].filter(Boolean).join(' · '),
     };
   });
-  const onGalleryRated = (item, rating) => recordRating(item.runId, item.modelKey, item.index, rating);
+  const onGalleryRated = (item, rating) => { recordRating(item.runId, item.modelKey, item.index, rating); onRated?.(); };
   return h('div', { class: `card-images count-${Math.min(images.length, 4)}` }, images.map((img, i) => {
     const { title, caption } = items[i];
     return h('figure', { class: 'card-image' },
@@ -38,13 +43,13 @@ function renderImages(result, run) {
         h('span', { class: 'row' },
           renderRatingButtons({
             runId: run.id, modelKey: result.modelKey, index: i, image: img,
-            onRated: (rating) => recordRating(run.id, result.modelKey, i, rating),
+            onRated: (rating) => { recordRating(run.id, result.modelKey, i, rating); onRated?.(); },
           }),
           h('a', { href: img.url, download: img.url.split('/').pop() || 'image.png' }, 'Download'))));
   }));
 }
 
-function renderMetrics(result) {
+function renderMetrics(result, blind) {
   const images = Array.isArray(result.images) ? result.images : [];
   const sizes = [...new Set(images.filter((i) => i.width && i.height).map((i) => `${i.width}×${i.height}`))].join(', ');
   const totalBytes = images.reduce((sum, i) => sum + (Number(i.bytes) || 0), 0);
@@ -61,7 +66,7 @@ function renderMetrics(result) {
     ['Est. cost', result.estCost !== undefined && result.estCost !== null ? formatCost(result.estCost) : null],
   ];
   return h('dl', { class: 'metrics' }, rows
-    .filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .filter(([k, v]) => v !== null && v !== undefined && v !== '' && !(blind && BLIND_HIDDEN_METRICS.has(k)))
     .flatMap(([k, v]) => [h('dt', {}, k), h('dd', { class: k === 'Request ID' ? 'mono' : '' }, String(v))]));
 }
 
@@ -69,30 +74,33 @@ function renderMetrics(result) {
  * Everything a result shows below its images: metrics, omitted params, rewritten prompt and
  * the raw usage / payload JSON. Shared by the run card and the history image detail.
  */
-export function renderResultDetails(result) {
+export function renderResultDetails(result, { blind = false } = {}) {
   const omitted = result.omittedParams ?? [];
   return [
-    ACTIVE_STATUSES.has(result.status) ? null : renderMetrics(result),
+    ACTIVE_STATUSES.has(result.status) ? null : renderMetrics(result, blind),
     omitted.length ? h('p', { class: 'field-note' }, `Omitted params (not supported by this model): ${omitted.join(', ')}`) : null,
     result.rewrittenPrompt
       ? h('div', { class: 'rewritten' },
         h('span', { class: 'field-label' }, `Rewritten prompt${result.rewriteStatus ? ` (${result.rewriteStatus})` : ''}`),
         h('p', { class: 'text-block' }, result.rewrittenPrompt))
       : null,
-    jsonDetails('Raw usage JSON', result.usage),
-    renderRequestDetails(result),
+    blind ? null : jsonDetails('Raw usage JSON', result.usage),
+    blind ? null : renderRequestDetails(result),
   ];
 }
 
-/** Render one card. `run` supplies id (ratings) and createdAt (running elapsed timer). */
-export function renderResultCard(result, run) {
+/**
+ * Render one card. `run` supplies id (ratings) and createdAt (running elapsed timer).
+ * Options: `alias` (blind mode label) and `onRated` (called after a rating was saved).
+ */
+export function renderResultCard(result, run, { alias = null, onRated } = {}) {
   const active = ACTIVE_STATUSES.has(result.status);
   const since = toEpochMs(run.createdAt);
   return h('article', { class: `result-card result-${result.status}` },
     h('header', { class: 'result-card-head' },
       h('div', { class: 'result-title' },
-        h('h4', {}, result.label || result.modelKey),
-        h('code', { class: 'muted small' }, result.apiModel ?? '')),
+        h('h4', {}, alias ?? (result.label || result.modelKey)),
+        alias ? null : h('code', { class: 'muted small' }, result.apiModel ?? '')),
       statusBadge(result.status)),
     active
       ? h('div', { class: 'card-running' },
@@ -101,6 +109,6 @@ export function renderResultCard(result, run) {
         h('span', { class: 'elapsed mono', dataset: { since: String(since) } }, formatElapsed(since)))
       : null,
     result.error ? h('p', { class: 'card-error', role: 'alert' }, result.error) : null,
-    renderImages(result, run),
-    renderResultDetails(result));
+    renderImages(result, run, { alias, onRated }),
+    renderResultDetails(result, { blind: Boolean(alias) }));
 }

@@ -13,6 +13,24 @@ export interface TranslationPollingState {
   stopped: boolean;
 }
 
+/** Server-side state for asynchronous Model Studio video tasks (one entry per run result). */
+export interface VideoPollingState {
+  /** Delay between two status queries of one upstream task. */
+  intervalMs: number;
+  /** Scheduled next poll per `${runId}/${modelKey}`; cleared on app stop. */
+  timers: Map<string, ReturnType<typeof setTimeout>>;
+  /** Epoch ms of the first consecutive transient poll failure per result (reset on success). */
+  failingSince: Map<string, number>;
+  /** Result id -> provider family while the result holds one of that family's concurrency slots. */
+  activeSlots: Map<string, string>;
+  /** Submissions waiting for a free slot, per family, in arrival order. */
+  waiting: Map<string, { id: string; start: () => void }[]>;
+  /** Set on app stop so in-flight work does not schedule new timers or submissions. */
+  stopped: boolean;
+  /** Aborted on app stop: cancels in-flight reference uploads and result downloads. */
+  abort: AbortController;
+}
+
 export interface AppContext {
   db: Database;
   /** Absolute path of the data directory (`./images` by default). */
@@ -22,4 +40,5 @@ export interface AppContext {
   /** In-flight background runs, awaited on shutdown and by tests. */
   pendingRuns: Set<Promise<void>>;
   translationPolling: TranslationPollingState;
+  videoPolling: VideoPollingState;
 }

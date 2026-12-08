@@ -17,7 +17,7 @@ export { MOCK_GOOD_KEY, solidPng };
 delete process.env.AIDGE_API_KEY;
 delete process.env.AIDGE_ENDPOINT;
 
-/** Fast Aidge video polling for tests (production default is 10s). */
+/** Fast Aidge and Model Studio video polling for tests (production defaults are 10s / 15s). */
 export const TEST_POLL_INTERVAL_MS = 30;
 
 export type Mock = ReturnType<typeof startMockModelStudio>;
@@ -31,7 +31,7 @@ export interface Harness {
   responses: string[];
   // `any` default is deliberate: tests assert on loosely-typed JSON responses field by field.
   api<T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }>;
-  upload(tid: string, filename: string, bytes: Uint8Array): Promise<{ status: number; data: any }>;
+  upload(tid: string, filename: string, bytes: Uint8Array, role?: string): Promise<{ status: number; data: any }>;
   waitForRun(rid: string, timeoutMs?: number): Promise<RunJson>;
   restart(): Promise<void>;
   close(): Promise<void>;
@@ -52,7 +52,7 @@ export async function createHarness(): Promise<Harness> {
 
   const h: Harness = {
     mock,
-    app: startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS }),
+    app: startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS, videoPollIntervalMs: TEST_POLL_INTERVAL_MS }),
     imagesDir,
     publicDir,
     responses,
@@ -66,9 +66,10 @@ export async function createHarness(): Promise<Harness> {
       responses.push(text);
       return { status: res.status, data: text ? JSON.parse(text) : null };
     },
-    async upload(tid, filename, bytes) {
+    async upload(tid, filename, bytes, role) {
       const form = new FormData();
       form.append("file", new File([new Uint8Array(bytes)], filename));
+      if (role !== undefined) form.append("role", role);
       const res = await fetch(`${h.app.url}/api/tasks/${tid}/refs`, { method: "POST", body: form });
       const text = await res.text();
       responses.push(text);
@@ -85,7 +86,7 @@ export async function createHarness(): Promise<Harness> {
     },
     async restart() {
       await h.app.stop();
-      h.app = startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS });
+      h.app = startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS, videoPollIntervalMs: TEST_POLL_INTERVAL_MS });
     },
     async close() {
       await h.app.stop();

@@ -1,6 +1,6 @@
 /**
- * Like / dislike ratings for generated images. An image is identified by
- * (run id, model key, index in that model's `images` array); the row cascades away
+ * Like / dislike ratings for generated images and videos. An item is identified by
+ * (run id, model key, index in that model's `images` or `videos` array); the row cascades away
  * with its run, so deleting a task or project also drops its ratings.
  */
 import type { AppContext } from "./app-context.ts";
@@ -23,7 +23,9 @@ export function setImageRating(ctx: AppContext, runId: string, modelKey: string,
     .get(runId, modelKey);
   if (!row) throw new HttpError(404, "Run result not found");
   const result = JSON.parse(row.data) as ModelResult;
-  if (!Number.isInteger(index) || index < 0 || index >= result.images.length) throw new HttpError(404, "Image not found");
+  // Video results rate `videos[idx]` in the same index space (a result has images or videos, never both).
+  const count = result.videos?.length ? result.videos.length : result.images.length;
+  if (!Number.isInteger(index) || index < 0 || index >= count) throw new HttpError(404, result.videos?.length ? "Video not found" : "Image not found");
   if (rating === null) {
     ctx.db.query("DELETE FROM image_ratings WHERE run_id = ? AND model_key = ? AND img_idx = ?").run(runId, modelKey, index);
   } else {
