@@ -14,9 +14,11 @@ export interface Capabilities {
   runDriver: "server" | "client";
   credentialsManaged: boolean;
   historyZip: "server" | "client";
+  /** Raw-body streaming upload (Workers) vs multipart (Bun). */
+  refUpload: "multipart" | "raw";
 }
 
 export function registerCapabilitiesRoutes(router: Router): void {
   router.add("GET", "/api/capabilities", () =>
-    json({ deployment: "bun", runDriver: "server", credentialsManaged: false, historyZip: "server" } satisfies Capabilities));
+    json({ deployment: "bun", runDriver: "server", credentialsManaged: false, historyZip: "server", refUpload: "multipart" } satisfies Capabilities));
 }

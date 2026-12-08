@@ -1,11 +1,11 @@
 /**
  * Reference upload for video tasks: images (jpg/png/webp/bmp), videos (mp4/mov/webm, ≤100 MB)
- * and audio (mp3/wav/m4a/aac, ≤15 MB), each posted as multipart `file` plus an optional `role`
- * ("ref" | "first_frame" | "last_frame"; frames must be images). The server re-validates everything.
+ * and audio (mp3/wav/m4a/aac, ≤15 MB), with an optional `role` ("ref" | "first_frame" |
+ * "last_frame"; frames must be images). postRef picks raw-body streaming on Workers and
+ * multipart on Bun; the server re-validates everything.
  */
-import { api, enc } from './api-client.js';
 import { showToast, reportError } from './toast-notifications.js';
-import { describeResize, MAX_UPLOAD_BYTES } from './ref-upload.js';
+import { describeResize, MAX_UPLOAD_BYTES, postRef } from './ref-upload.js';
 
 const MB = 1024 * 1024;
 const MEDIA_RULES = {
@@ -52,11 +52,8 @@ export async function uploadVideoRefFiles(taskId, files, role = 'ref') {
   for (const file of files) {
     const problem = validateVideoRefFile(file, { imagesOnly: role !== 'ref' });
     if (problem) { showToast(problem, 'error'); continue; }
-    const form = new FormData();
-    form.append('file', file, file.name || `pasted-${Date.now()}.png`);
-    form.append('role', role);
     try {
-      const ref = await api.post(`/api/tasks/${enc(taskId)}/refs`, form);
+      const ref = await postRef(taskId, file, file.name || `pasted-${Date.now()}.png`, role);
       uploaded += 1;
       if (ref?.resized) showToast(describeResize(file.name || 'Image', ref.resized), 'info', 8000);
     } catch (err) {

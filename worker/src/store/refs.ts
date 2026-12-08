@@ -19,7 +19,7 @@ import { fileUrlFor } from "../lib/files.ts";
 import type { WorkerContext } from "../context.ts";
 import { bytesToBase64 } from "../lib/base64.ts";
 
-interface RefRow {
+export interface RefRow {
   id: string; task_id: string; ord: number; filename: string; mime: string; bytes: number; rel_path: string;
   media: string; role: string;
 }
@@ -29,7 +29,7 @@ const toJson = (r: RefRow): RefJson => ({
   url: fileUrlFor(r.rel_path), media: (r.media as VideoMedia) || "image", role: (r.role as RefRole) || "ref",
 });
 
-const rowsFor = (ctx: WorkerContext, tid: string): Promise<RefRow[]> =>
+export const rowsFor = (ctx: WorkerContext, tid: string): Promise<RefRow[]> =>
   all<RefRow>(ctx.db, "SELECT * FROM refs WHERE task_id = ? ORDER BY ord ASC", tid);
 
 export async function listRefs(ctx: WorkerContext, tid: string): Promise<RefJson[]> {
@@ -46,7 +46,7 @@ function imageMagicMatches(bytes: Uint8Array, ext: string): boolean {
   return info.format === (ext === "jpg" ? "jpeg" : ext);
 }
 
-function assertRoomForRef(kind: TaskKind, existing: RefRow[], incomingBytes: number): void {
+export function assertRoomForRef(kind: TaskKind, existing: RefRow[], incomingBytes: number): void {
   const [maxRefs, maxTotal, noun] = kind === "video"
     ? [MAX_VIDEO_TASK_REFS, MAX_VIDEO_TASK_TOTAL_BYTES, "references"]
     : [MAX_IMAGE_TASK_REFS, MAX_IMAGE_TASK_TOTAL_BYTES, "reference images"];
@@ -56,6 +56,8 @@ function assertRoomForRef(kind: TaskKind, existing: RefRow[], incomingBytes: num
   }
 }
 
+export const SENDABLE_IMAGE_MESSAGE = "Image exceeds Model Studio input limits (7 MB, 8000 px per side, 10:1 aspect). Resize it before uploading: this deployment does not resize server-side.";
+
 /** No sharp on Workers: oversized images are refused with an actionable message instead of resized. */
 function assertSendableImage(bytes: Uint8Array): void {
   const info = readImageInfo(bytes);
@@ -63,39 +65,57 @@ function assertSendableImage(bytes: Uint8Array): void {
   const tooLarge = !!info && (info.width > SEND_MAX_SIDE || info.height > SEND_MAX_SIDE
     || Math.max(info.width, info.height) > SEND_MAX_ASPECT * Math.min(info.width, info.height));
   if (tooBig || tooLarge) {
-    throw new HttpError(400, "Image exceeds Model Studio input limits (7 MB, 8000 px per side, 10:1 aspect). Resize it before uploading: this deployment does not resize server-side.");
+    throw new HttpError(400, SENDABLE_IMAGE_MESSAGE);
   }
 }
 
 export interface AddRefOptions { kind: TaskKind; role: RefRole }
 
-/** Stores one uploaded reference; frame roles replace the previous file for that role. */
+export const uploadCap = (media: string): number =>
+  media === "image" ? MAX_IMAGE_UPLOAD_BYTES : media === "video" ? MAX_VIDEO_UPLOAD_BYTES : MAX_AUDIO_UPLOAD_BYTES;
+
+export const refRelPath = (pid: string, tid: string, id: string, ext: string): string =>
+  `projects/${pid}/tasks/${tid}/refs/${id}.${ext}`;
+
+/** Multipart upload (small files): buffers the File once, then shares the bytes path. */
 export async function addRef(ctx: WorkerContext, pid: string, tid: string, file: File, opts: AddRefOptions): Promise<RefJson> {
-  const upload = classifyUpload(opts.kind, file.name, opts.role);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const cap = upload.media === "image" ? MAX_IMAGE_UPLOAD_BYTES : upload.media === "video" ? MAX_VIDEO_UPLOAD_BYTES : MAX_AUDIO_UPLOAD_BYTES;
-  if (bytes.byteLength > cap) throw new HttpError(413, `Reference ${upload.media} exceeds ${cap / 1024 / 1024}MB`);
+  return addRefBytes(ctx, pid, tid, file.name, new Uint8Array(await file.arrayBuffer()), opts);
+}
+
+/** Validates fully-buffered bytes (images are <= 7 MB here) and stores them in R2 + D1. */
+export async function addRefBytes(ctx: WorkerContext, pid: string, tid: string, name: string, bytes: Uint8Array, opts: AddRefOptions): Promise<RefJson> {
+  const upload = classifyUpload(opts.kind, name, opts.role);
+  if (bytes.byteLength > uploadCap(upload.media)) throw new HttpError(413, `Reference ${upload.media} exceeds ${uploadCap(upload.media) / 1024 / 1024}MB`);
   if (upload.media === "image") {
     if (!imageMagicMatches(bytes, upload.ext)) throw new HttpError(400, `File content is not a valid ${upload.ext.toUpperCase()} image`);
     assertSendableImage(bytes);
   } else if (!avMagicMatches(bytes, upload.ext)) {
     throw new HttpError(400, `File content is not a valid ${upload.ext.toUpperCase()} ${upload.media} file`);
   }
-  if (!(await first(ctx.db, "SELECT 1 FROM tasks WHERE id = ?", tid))) throw new HttpError(404, "Task not found");
-  const rows = await rowsFor(ctx, tid);
-  assertRoomForRef(opts.kind, rows, bytes.byteLength);
-  const replaced = opts.role === "ref" ? [] : rows.filter((r) => r.role === opts.role);
-  const kept = rows.filter((r) => !replaced.some((x) => x.id === r.id));
   const id = newId("r");
-  const rel = `projects/${pid}/tasks/${tid}/refs/${id}.${upload.ext}`;
+  const rel = refRelPath(pid, tid, id, upload.ext);
   await putBytes(ctx.media, assetKey(rel), bytes, MIME_BY_EXT[upload.ext]);
-  const stmts = [
-    ...replaced.map((r) => ctx.db.prepare("DELETE FROM refs WHERE id = ?").bind(r.id)),
-    ...kept.map((r, i) => ctx.db.prepare("UPDATE refs SET ord = ? WHERE id = ?").bind(i + 1, r.id)),
-    ctx.db.prepare("INSERT INTO refs (id, task_id, ord, filename, mime, bytes, rel_path, created_at, media, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, tid, kept.length + 1, file.name, MIME_BY_EXT[upload.ext]!, bytes.byteLength, rel, nowIso(), upload.media, opts.role),
-  ];
+  return persistRefRow(ctx, tid, id, rel, name, bytes.byteLength, upload.media, upload.ext, opts);
+}
+
+/**
+ * D1 bookkeeping shared by the buffered and streaming upload paths: room check, frame-role
+ * replacement, renumbering. The already-stored R2 object is removed on any failure here.
+ */
+export async function persistRefRow(ctx: WorkerContext, tid: string, id: string, rel: string, name: string, byteLength: number, media: string, ext: string, opts: AddRefOptions): Promise<RefJson> {
+  let replaced: RefRow[] = [];
   try {
+    if (!(await first(ctx.db, "SELECT 1 FROM tasks WHERE id = ?", tid))) throw new HttpError(404, "Task not found");
+    const rows = await rowsFor(ctx, tid);
+    assertRoomForRef(opts.kind, rows, byteLength);
+    replaced = opts.role === "ref" ? [] : rows.filter((r) => r.role === opts.role);
+    const kept = rows.filter((r) => !replaced.some((x) => x.id === r.id));
+    const stmts = [
+      ...replaced.map((r) => ctx.db.prepare("DELETE FROM refs WHERE id = ?").bind(r.id)),
+      ...kept.map((r, i) => ctx.db.prepare("UPDATE refs SET ord = ? WHERE id = ?").bind(i + 1, r.id)),
+      ctx.db.prepare("INSERT INTO refs (id, task_id, ord, filename, mime, bytes, rel_path, created_at, media, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, tid, kept.length + 1, name, MIME_BY_EXT[ext]!, byteLength, rel, nowIso(), media, opts.role),
+    ];
     await batch(ctx.db, stmts);
   } catch (err) {
     await ctx.media.delete(assetKey(rel));

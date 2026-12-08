@@ -9,5 +9,5 @@ import type { WorkerContext } from "./context.ts";
 
 export function registerCapabilitiesRoutes(router: Router<WorkerContext>): void {
   router.add("GET", "/api/capabilities", () =>
-    json({ deployment: "workers", runDriver: "client", credentialsManaged: true, historyZip: "client" }));
+    json({ deployment: "workers", runDriver: "client", credentialsManaged: true, historyZip: "client", refUpload: "raw" }));
 }
