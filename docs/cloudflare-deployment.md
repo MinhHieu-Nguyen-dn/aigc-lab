@@ -1,0 +1,75 @@
+# Deploy to Cloudflare
+
+A Cloudflare Workers port lives in [`worker/`](../worker/) and runs on the **Workers Free plan**
+(no containers). It serves the same `public/` UI behind a password gate, keeps all state in
+**D1** and every file in **R2**, and reuses the pure server modules (payload builders, mode
+detection, validation, prompt compiler, cost math) from `src/server`.
+
+**Resources** (names used by [`worker/wrangler.jsonc`](../worker/wrangler.jsonc)):
+
+| Resource | Name | Purpose |
+|---|---|---|
+| Worker | `aigc-lab` | gate + API + static assets + every-minute cron |
+| D1 database | `aigc-lab-db` | projects, tasks, refs, runs, ratings, settings, translation jobs |
+| R2 bucket | `aigc-lab-media` | `assets/` (72 h retention) and `demos/` (permanent) |
+| Custom domain | `aigc-lab.aisa-vnm-ali.hieunm.fyi` | TLS + DNS created by the Workers custom-domain route |
+
+**Secrets** (names only — values are never committed or printed): `ACCESS_PASSWORD` for
+the gate, set with `npx wrangler secret put ACCESS_PASSWORD` from `worker/`, plus the upstream
+credential secrets described in [Credentials](reference.md#credentials). No endpoint ever returns a key.
+
+**Deploy** (Wrangler 4.x, logged in):
+
+```sh
+cd worker
+npm install
+npx wrangler d1 create aigc-lab-db          # put the returned database_id in wrangler.jsonc
+npx wrangler r2 bucket create aigc-lab-media
+npx wrangler r2 bucket lifecycle add aigc-lab-media expire-assets-72h assets/ --expire-days 3 --abort-multipart-days 1
+npx wrangler d1 migrations apply aigc-lab-db --remote
+# set the secrets listed above, then:
+npx wrangler deploy
+node scripts/seed-demos.mjs                 # uploads recorded canvas runs to r2://aigc-lab-media/demos/
+```
+
+Local Worker development: `npm run dev` (uses `worker/.dev.vars`, gitignored);
+runtime tests: `npm test` (vitest + workerd, upstreams mocked — no paid calls);
+typecheck: `npm run typecheck`. The Bun app is unchanged: `bun test` and
+`bun run typecheck` stay green at the repo root.
+
+**Retention (72 h).** An R2 lifecycle rule deletes everything under `assets/` — uploaded
+references, generated images/videos, translation outputs and canvas run files — **3 days**
+after creation. Seeded demos under `demos/` never expire. D1 rows survive their files: the
+UI then shows a clean "expired" placeholder (an SVG for images, a note for videos) instead
+of breaking.
+
+**Limitations on Workers Free**
+
+- **No ffmpeg.** The canvas split/merge steps are disabled (`/canvas/local/status` reports
+  `ffmpegUnavailable`, the UI shows a note, the endpoints answer 501). Recorded demos still
+  play; live runs stop at individual shot clips.
+- **Run driving.** No long-lived background pollers: the browser drives one model per
+  `POST /api/runs/:rid/step` while a task is open (`/api/capabilities` → `runDriver: "client"`),
+  and a **1-minute cron** plus poll-on-read advance runs when the tab is closed. Video task
+  status therefore updates at up to ~1-minute granularity without an open tab. Each result
+  is leased with an owner token (release/commit are compare-and-set), the cron visits
+  least-recently-touched runs first under a shared external-subrequest budget, and a result
+  whose executor died mid-call is recovered as an explicit "interrupted" error — never
+  silently resubmitted, so a cut-off invocation cannot cause a duplicate paid call.
+- **No server-side image resizing** (sharp does not run on Workers). Reference images must
+  already fit Model Studio's input limits (≤ 7 MB, ≤ 8000 px per side, ≤ 10:1 aspect);
+  oversized uploads are refused with an actionable message.
+- **Free-plan budgets:** 10 ms CPU per request (I/O wait is free), 50 external + 1000
+  Cloudflare-internal subrequests per invocation, 100 MB request bodies, 128 MB memory.
+  The **History ZIP is built in the browser** (`/api/capabilities` → `historyZip: "client"`):
+  the page fetches the filtered images and zips them locally; the Bun app keeps its server
+  ZIP. **Reference uploads stream**: the UI posts the raw file body (`refUpload: "raw"`),
+  which goes straight into R2 with a known length while the first chunks validate the magic
+  bytes — a 100 MB video ref no longer double-buffers in the isolate (multipart stays
+  available for compat). Reference data URIs use native base64. Large downloads stream into
+  R2 with a known length or a multipart fallback. JSON bodies are capped at 2 MB.
+- Translation jobs use the same step + cron pattern; Aidge inputs must be public URLs.
+- **Access gate.** Sessions are HMAC tokens with a server-side **7-day expiry** (rotating
+  `ACCESS_PASSWORD` revokes every session). Failed logins are throttled per IP in D1:
+  **10 failures in 15 minutes lock the IP out for 15 minutes**, with the same response as a
+  wrong password. Post-login redirects are restricted to same-origin paths.
