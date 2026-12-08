@@ -13,7 +13,7 @@ import { aidgeAuth, type WorkerContext } from "../context.ts";
 import {
   failTranslationJob, findTranslationJob, updateTranslationJob, type TranslationJob,
 } from "../store/translations.ts";
-import { touchJobPoll } from "../store/translation-leases.ts";
+import { claimVideoSubmitAttempt, markTranslationJobInterrupted, touchJobPoll } from "../store/translation-leases.ts";
 import { completeVideoJob, failVideoJob } from "./video-result.ts";
 
 export const MAX_VIDEO_JOB_AGE_MS = 6 * 60 * 60_000;
@@ -43,7 +43,16 @@ async function submitVideoTask(ctx: WorkerContext, job: TranslationJob, leaseTok
  * gates the media copies: quick polls (poll-on-read) only query; steps and cron complete.
  */
 export async function runVideoStep(ctx: WorkerContext, job: TranslationJob, downloads: boolean, leaseToken: string): Promise<void> {
-  if (!job.upstreamTaskId) return submitVideoTask(ctx, job, leaseToken);
+  if (!job.upstreamTaskId) {
+    // Only the executor that atomically claims the first submit attempt may make the paid
+    // call. A running job whose attempt was cut off (last_poll_at set, no TaskId) belongs
+    // to a dead submitter: recover it as interrupted, never resubmit.
+    if (!(await claimVideoSubmitAttempt(ctx, job.id, leaseToken))) {
+      await markTranslationJobInterrupted(ctx, job.id, leaseToken);
+      return;
+    }
+    return submitVideoTask(ctx, job, leaseToken);
+  }
   if (Date.now() - Date.parse(job.createdAt) > MAX_VIDEO_JOB_AGE_MS) {
     await failTranslationJob(ctx, job.id, { code: "Timeout", message: "Aidge did not finish the task within 6 hours; it was probably lost upstream" }, undefined, leaseToken);
     return;

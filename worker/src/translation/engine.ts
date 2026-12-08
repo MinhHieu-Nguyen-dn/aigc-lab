@@ -64,15 +64,24 @@ function advanceCost(job: TranslationJob, downloads: boolean): number {
 
 /** Drives one unit of work synchronously and returns the updated job (404 when it does not exist). */
 export async function advanceTranslationJob(ctx: WorkerContext, id: string, opts: AdvanceOptions = {}): Promise<TranslationJob> {
-  const job = await getTranslationJob(ctx, id);
-  if (job.status !== "running") return job;
-  if (opts.budget && !opts.budget.consume(advanceCost(job, opts.downloads ?? true))) return job;
+  const pre = await getTranslationJob(ctx, id); // 404 when missing
+  if (pre.status !== "running") return pre;
   const leaseToken = await acquireJobLease(ctx, id, LEASE_MS);
-  if (!leaseToken) return job;
+  if (!leaseToken) return pre; // another executor holds the lease; we did no work
+  const downloads = opts.downloads ?? true;
   try {
-    await touchJobPoll(ctx, id);
-    if (job.kind === "image") await runImageStep(ctx, job, leaseToken);
-    else await runVideoStep(ctx, job, opts.downloads ?? true, leaseToken);
+    // Re-read under the lease: a completer may have finished between the pre-read and the
+    // acquire. Decisions and the budget charge use the fresh row, never the stale snapshot.
+    const job = await getTranslationJob(ctx, id);
+    if (job.status !== "running") return job;
+    if (opts.budget && !opts.budget.consume(advanceCost(job, downloads))) return job;
+    if (job.kind === "image") {
+      await touchJobPoll(ctx, id);
+      await runImageStep(ctx, job, leaseToken);
+    } else {
+      // Video: the first-submit claim or the post-query touch records last_poll_at.
+      await runVideoStep(ctx, job, downloads, leaseToken);
+    }
   } catch (err) {
     const message = (err as Error)?.message ?? String(err);
     console.error(`translation ${id}: ${message}`);

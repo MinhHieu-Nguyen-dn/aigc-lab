@@ -170,11 +170,15 @@ export const failTranslationJob = (ctx: WorkerContext, id: string, error: Transl
   updateTranslationJob(ctx, id, { status: "error", error, requestId }, leaseToken);
 
 
-/** Running jobs a cron tick may advance: lease free and not polled within staleMs, oldest first. */
+/**
+ * Running jobs a cron tick may advance (submit, poll or interrupted-recovery): lease free
+ * and not polled within staleMs, oldest first. Video jobs without a TaskId are included so
+ * a fresh job gets its one claimed submit and a cut-off submit is recovered without a client.
+ */
 export async function dueTranslationJobs(ctx: WorkerContext, limit: number, staleMs: number): Promise<Array<{ id: string }>> {
   const now = Date.now();
   return all<{ id: string }>(ctx.db,
-    `SELECT id FROM translation_jobs WHERE status = 'running' AND (kind = 'image' OR upstream_task_id IS NOT NULL)
+    `SELECT id FROM translation_jobs WHERE status = 'running'
      AND (lease_until IS NULL OR lease_until < ?) AND (last_poll_at IS NULL OR last_poll_at < ?)
      ORDER BY created_at ASC LIMIT ?`,
     new Date(now).toISOString(), new Date(now - staleMs).toISOString(), limit);
