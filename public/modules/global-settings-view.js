@@ -25,12 +25,15 @@ function credentialPanels() {
 }
 
 export function mountSettingsView(main) {
-  const tabsHost = h('div');
-  const body = h('div', { class: 'stack', role: 'tabpanel' });
+  const tabsHost = h('div', { class: 'settings-tabs' });
+  const body = h('div', { class: 'stack settings-body', role: 'tabpanel', id: 'settings-panel' });
 
   function show(tab) {
     selectSettingsTab(tab);
-    clear(tabsHost).append(tabStrip({ label: 'Settings sections', tabs: TABS, selected: settingsTab(), onSelect: show }));
+    clear(tabsHost).append(tabStrip({
+      label: 'Settings sections', tabs: TABS, selected: settingsTab(), onSelect: show, idPrefix: 'settings-tab', panelId: 'settings-panel',
+    }));
+    body.setAttribute('aria-labelledby', `settings-tab-${settingsTab()}`);
     clear(body).append(...(settingsTab() === 'credentials' ? credentialPanels() : [createModelRegistryPanel()]));
   }
 

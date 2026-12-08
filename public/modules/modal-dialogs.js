@@ -3,13 +3,16 @@
  */
 import { h, button } from './dom-helpers.js';
 
+let modalCount = 0;
+
 /** Open a modal with a title and arbitrary content. Closes on ×, Esc, or (unless turned off) backdrop click. */
 export function openModal({ title, content, wide = false, onClose, dismissOnBackdrop = true }) {
-  const dialog = h('dialog', { class: `modal${wide ? ' modal-wide' : ''}` });
+  const titleId = `modal-title-${(modalCount += 1)}`;
+  const dialog = h('dialog', { class: `modal${wide ? ' modal-wide' : ''}`, 'aria-labelledby': titleId });
   const close = () => { if (dialog.open) dialog.close(); };
   dialog.append(h('div', { class: 'modal-inner' },
     h('header', { class: 'modal-head' },
-      h('h3', {}, title),
+      h('h3', { id: titleId }, title),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onClick: close }, '×')),
     h('div', { class: 'modal-body' }, content)));
   dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); });

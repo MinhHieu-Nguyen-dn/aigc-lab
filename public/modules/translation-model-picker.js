@@ -37,8 +37,9 @@ export function createTranslationModelPicker({ id, kind, initial = '', onChange 
     hint.classList.remove('warn');
     hint.replaceChildren(...(model ? [
       h('span', {}, 'Aidge operation ', h('code', {}, model.action ?? '—')),
+      // replaceChildren() would print a null entry as the text "null", so drop it.
       model.note ? h('span', { class: 'tl-model-note' }, model.note) : null,
-    ] : []));
+    ].filter(Boolean) : []));
   }
 
   /** Leave the select disabled and explain that the server default will be used. */

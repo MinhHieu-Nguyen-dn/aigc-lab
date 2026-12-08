@@ -1,6 +1,7 @@
 /**
  * Model registry: type tabs (image, video, Aidge translation), models grouped by provider, and
- * add / edit / duplicate / delete. Every change is saved at once by sending the type's whole list.
+ * add / edit / duplicate / make default / delete. Every change is saved at once: it is applied by
+ * model key to a freshly loaded list, and the whole list is sent back.
  */
 import { h, clear, button, emptyState, loadingState } from './dom-helpers.js';
 import { api, asArray } from './api-client.js';
@@ -34,14 +35,35 @@ export function createModelRegistryPanel() {
     render();
   }
 
-  async function persist(type, models, message) {
-    lists.set(type.id, await type.save(models));
+  /** `change` gets the list as the server has it now, so edits made in another tab are kept. */
+  async function persist(type, change, message) {
+    const fresh = await type.load();
+    lists.set(type.id, fresh);
+    try {
+      lists.set(type.id, await type.save(change(fresh)));
+    } finally {
+      render();
+    }
     showToast(message, 'success');
-    render();
+  }
+
+  function found(models, key) {
+    const model = models.find((m) => m.key === key);
+    if (!model) throw new Error('This model was deleted elsewhere. Close this to see the current list.');
+    return model;
   }
 
   function edit(type, models, index, seed) {
     const adding = index === -1;
+    const originalKey = adding ? null : models[index].key;
+    const apply = (model) => (fresh) => {
+      if (!adding) {
+        found(fresh, originalKey);
+        return fresh.map((m) => (m.key === originalKey ? model : m));
+      }
+      if (fresh.some((m) => m.key === model.key)) throw new Error(`The key "${model.key}" is already used by another model.`);
+      return [...fresh, model];
+    };
     openModelForm({
       title: adding ? `Add ${type.noun}` : `Edit ${models[index].label}`,
       fields: type.fields,
@@ -50,8 +72,7 @@ export function createModelRegistryPanel() {
       adding,
       takenKeys: models.filter((_, i) => i !== index).map((m) => m.key),
       index: adding ? models.length : index,
-      onSave: (model) => persist(type, adding ? [...models, model] : models.map((m, i) => (i === index ? model : m)),
-        adding ? `Added ${model.label}` : `Saved ${model.label}`),
+      onSave: (model) => persist(type, apply(model), adding ? `Added ${model.label}` : `Saved ${model.label}`),
     });
   }
 
@@ -62,15 +83,25 @@ export function createModelRegistryPanel() {
     edit(type, models, -1, { ...structuredClone(model), key, label: `${model.label} copy`.slice(0, 200) });
   }
 
-  async function remove(type, models, index) {
-    const model = models[index];
+  async function makeDefault(type, model) {
+    try {
+      await persist(type, (fresh) => {
+        const current = found(fresh, model.key);
+        return [current, ...fresh.filter((m) => m !== current)];
+      }, `${model.label} is now the default`);
+    } catch (err) {
+      reportError(err, 'Could not change the default model');
+    }
+  }
+
+  async function remove(type, model) {
     const confirmed = await confirmAction({
       title: `Delete ${model.label}?`,
       message: `"${model.key}" leaves the registry and can no longer be selected. Past runs keep their results.`,
     });
     if (!confirmed) return;
     try {
-      await persist(type, models.filter((_, i) => i !== index), `Deleted ${model.label}`);
+      await persist(type, (fresh) => fresh.filter((m) => m.key !== model.key), `Deleted ${model.label}`);
     } catch (err) {
       reportError(err, 'Could not delete the model');
     }
@@ -80,12 +111,12 @@ export function createModelRegistryPanel() {
     const index = models.indexOf(model);
     const info = type.describe(model);
     const blocked = type.removeBlocked(model, models);
-    const badge = type.badge?.(model, models);
+    const isDefault = (type.defaultOf?.(model, models) ?? models[0]) === model;
     return h('li', { class: 'registry-row' },
       h('div', { class: 'registry-name' },
         h('strong', {}, model.label),
         h('code', { class: 'muted' }, model.key),
-        badge ? h('span', { class: 'badge status-info' }, badge) : null),
+        isDefault ? h('span', { class: 'badge status-info' }, 'Default') : null),
       h('dl', { class: 'registry-ids' }, info.ids.map(([term, value]) => [h('dt', {}, term), h('dd', {}, h('code', {}, value))])),
       h('div', { class: 'registry-facts' },
         h('div', { class: 'registry-chips' }, info.chips.map((chip) => h('span', { class: 'tag' }, chip))),
@@ -94,7 +125,8 @@ export function createModelRegistryPanel() {
       h('div', { class: 'registry-actions' },
         button('Edit', () => edit(type, models, index, structuredClone(model)), { title: `Edit ${model.label}` }),
         button('Duplicate', () => duplicate(type, models, model), { variant: 'ghost', title: `Add a copy of ${model.label}` }),
-        button('Delete', () => void remove(type, models, index), { variant: 'ghost danger', disabled: Boolean(blocked), title: blocked ?? `Delete ${model.label}` })));
+        isDefault ? null : button('Make default', () => void makeDefault(type, model), { variant: 'ghost', title: `Select ${model.label} first from now on` }),
+        button('Delete', () => void remove(type, model), { variant: 'ghost danger', disabled: Boolean(blocked), title: blocked ?? `Delete ${model.label}` })));
   }
 
   function providerGroups(type, models) {
@@ -116,17 +148,20 @@ export function createModelRegistryPanel() {
     clear(el).append(
       tabStrip({
         label: 'Model types',
+        idPrefix: 'registry-tab',
+        panelId: 'registry-panel',
         tabs: TYPES.map((t) => ({ id: t.id, label: t.label, count: Array.isArray(lists.get(t.id)) ? lists.get(t.id).length : undefined })),
         selected: type.id,
         onSelect: (id) => { selectedType = id; render(); },
       }),
-      h('div', { class: 'row between registry-head' },
-        h('p', { class: 'muted small' }, type.intro),
-        button('Add model', () => edit(type, models, -1, type.blank()), { variant: 'primary', disabled: failed })),
-      ...(failed
-        ? [emptyState('Could not load these models', models?.message, button('Retry', () => void load()))]
-        : providerGroups(type, models)),
-      ...(!failed && type.extra ? [type.extra(models, (next) => { lists.set(type.id, next); render(); })] : []));
+      h('div', { class: 'stack', role: 'tabpanel', id: 'registry-panel', 'aria-labelledby': `registry-tab-${type.id}` },
+        h('div', { class: 'row between registry-head' },
+          h('p', { class: 'muted small' }, type.intro),
+          button('Add model', () => edit(type, models, -1, type.blank()), { variant: 'primary', disabled: failed })),
+        failed
+          ? emptyState('Could not load these models', models?.message, button('Retry', () => void load()))
+          : providerGroups(type, models),
+        !failed && type.extra ? type.extra() : null));
   }
 
   void load();

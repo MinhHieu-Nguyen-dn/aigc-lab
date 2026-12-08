@@ -22,7 +22,7 @@ export const videoModelType = {
   id: 'video',
   label: 'Video generation',
   noun: 'video model',
-  intro: 'Models offered in video tasks. They use the Model Studio credentials.',
+  intro: 'Models offered in video tasks; new tasks start with the default one. They use the Model Studio credentials.',
   load: async () => (await ensureVideoCatalog({ force: true })).models,
   save: async (models) => { await saveVideoCatalog(models); return state.videoCatalog.models; },
   blank: () => ({

@@ -7,10 +7,14 @@
 .registry-head .btn { flex: none; }
 .registry-provider h4 { margin-bottom: 4px; }
 .registry-provider h4 span { font-weight: 400; }
-.registry-list { list-style: none; margin: 0; padding: 0; }
-.registry-row {
+/* Rows share the list's columns, so they stay aligned when a row has one button fewer. */
+.registry-list {
+  list-style: none; margin: 0; padding: 0; column-gap: 18px;
   display: grid; grid-template-columns: minmax(150px, 1fr) minmax(190px, 1.3fr) minmax(180px, 1.4fr) auto;
-  gap: 8px 18px; align-items: start; padding: 14px 0; border-top: 1px solid var(--border);
+}
+.registry-row {
+  display: grid; grid-column: 1 / -1; grid-template-columns: subgrid;
+  row-gap: 8px; align-items: start; padding: 14px 0; border-top: 1px solid var(--border);
 }
 .registry-name, .registry-facts { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .registry-name code, .registry-ids code { overflow-wrap: anywhere; }
@@ -25,16 +29,16 @@
 .registry-inline .btn { flex: none; }
 
 @media (max-width: 1250px) {
-  .registry-row { grid-template-columns: 1fr 1fr; }
-  .registry-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .registry-list { grid-template-columns: 1fr 1fr; }
+  .registry-actions { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; }
 }
 @media (max-width: 600px) {
-  .registry-row { grid-template-columns: 1fr; }
+  .registry-list { grid-template-columns: minmax(0, 1fr); }
   .registry-head { flex-wrap: wrap; }
 }
 
 dialog.registry-modal { width: min(640px, calc(100vw - 32px)); }
-.registry-form { display: flex; flex-direction: column; gap: 14px; padding: 2px; }
+.registry-form { display: flex; flex-direction: column; gap: 14px; padding: 2px 10px 2px 2px; }
 .registry-fieldset { border: 0; margin: 0; padding: 0; }
 .registry-fieldset legend { padding: 0; margin-bottom: 6px; }
 .registry-choices { display: flex; flex-wrap: wrap; gap: 6px 16px; }
@@ -43,3 +47,9 @@ dialog.registry-modal { width: min(640px, calc(100vw - 32px)); }
 .registry-form input[readonly] { background: var(--surface-2); color: var(--muted); }
 .registry-form-footer { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .registry-form-error { margin: 0; }
+
+/* Finger-sized targets on phones. */
+@media (max-width: 600px) {
+  .settings-tabs .tab, .settings-body .tab, .settings-body .btn, dialog.registry-modal .btn { min-height: 44px; }
+  dialog.registry-modal select, dialog.registry-modal input:not([type="checkbox"]) { min-height: 44px; }
+}
