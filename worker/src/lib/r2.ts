@@ -23,7 +23,15 @@ export async function putStream(media: R2Bucket, key: string, body: ReadableStre
   if (knownLength !== undefined && knownLength >= 0) {
     const fixed = new FixedLengthStream(knownLength);
     const piped = body.pipeTo(fixed.writable).catch(() => undefined);
-    await media.put(key, fixed.readable, httpMetadata ? { httpMetadata } : undefined);
+    try {
+      await media.put(key, fixed.readable, httpMetadata ? { httpMetadata } : undefined);
+    } catch (err) {
+      // Stop the pipe and release the source body before the caller answers: a dangling
+      // read on the request stream after the response is an uncaught workerd exception.
+      await fixed.writable.abort().catch(() => undefined);
+      await piped;
+      throw err;
+    }
     await piped;
     return;
   }
@@ -40,8 +48,8 @@ export async function putStream(media: R2Bucket, key: string, body: ReadableStre
     pending = []; pendingBytes = 0;
     parts.push(await upload.uploadPart(parts.length + 1, buf));
   };
+  const reader = body.getReader();
   try {
-    const reader = body.getReader();
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -52,6 +60,7 @@ export async function putStream(media: R2Bucket, key: string, body: ReadableStre
     if (!parts.length) parts.push(await upload.uploadPart(1, new Uint8Array(0)));
     await upload.complete(parts);
   } catch (err) {
+    await reader.cancel().catch(() => undefined);
     await upload.abort().catch(() => undefined);
     throw err;
   }
