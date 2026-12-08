@@ -1,8 +1,8 @@
 /**
  * Worker entry: HTTPS redirect, then the password gate (covers assets and API alike), then
- * API routes, /files from R2, the ad canvas, and Workers Static Assets with an index.html SPA fallback only for
- * the client route shapes (shared spa-paths). The scheduled handler (cron) advances
- * async video tasks and unfinished runs.
+ * API routes, /files from R2, the ad canvas, and Workers Static Assets with an index.html SPA
+ * fallback only for the client route shapes (shared spa-paths). The scheduled handler (cron)
+ * advances async video tasks and unfinished runs.
  */
 import { Router } from "../../src/server/router.ts";
 import { isSpaPath } from "../../src/server/spa-paths.ts";

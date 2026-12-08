@@ -12,5 +12,6 @@ export function httpsRedirect(url: URL): Response | null {
   if (url.protocol !== "http:" || LOOPBACK_HOSTS.has(url.hostname)) return null;
   const target = new URL(url);
   target.protocol = "https:";
+  target.port = ""; // Cloudflare also takes HTTP on 8080 etc., which do not speak TLS
   return new Response(null, { status: 308, headers: { location: target.href } });
 }

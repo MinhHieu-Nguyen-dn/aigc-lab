@@ -36,6 +36,11 @@ describe("HTTPS only", () => {
     }
   });
 
+  it("redirects an alternate HTTP port to the default HTTPS port", () => {
+    const res = httpsRedirect(new URL("http://example.com:8080/a?b=1"));
+    expect(res?.headers.get("location")).toBe("https://example.com/a?b=1");
+  });
+
   it("leaves loopback development on plain HTTP", () => {
     for (const origin of ["http://localhost:8787", "http://127.0.0.1:8787", "http://[::1]:8787"]) {
       expect(httpsRedirect(new URL(`${origin}/`))).toBeNull();
