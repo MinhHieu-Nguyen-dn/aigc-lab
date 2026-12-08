@@ -1,15 +1,16 @@
 /**
  * Advances ONE video result: pending -> atomic family-slot claim, resolve refs (data URI or
  * streamed oss:// upload) and submit the async task; running -> query the task, and on
- * SUCCEEDED stream the MP4 into R2. Running without a task id under an expired lease is
- * recovered as interrupted, never resubmitted.
+ * SUCCEEDED stream the MP4 into R2. A submit answered with 429/5xx returns to pending with a
+ * backoff. Running without a task id under an expired lease is recovered as interrupted,
+ * never resubmitted.
  * Called by client steps, poll-on-read and the cron tick; a D1 lease prevents double work.
  */
 import type { ModelResult } from "../../../src/server/run-store.ts";
 import type { VideoCatalogModel } from "../../../src/server/video-catalog-store.ts";
 import { FAMILY_CONCURRENCY } from "../../../src/server/video-family-gate.ts";
 import { abbreviatedRefUrl, buildVideoBody, type VideoInputRef } from "../../../src/server/video-payload-builder.ts";
-import { createVideoTask, describeVideoRequest, queryVideoTask, taskOutput, type TaskOutput } from "../../../src/server/video-task-client.ts";
+import { createVideoTask, describeVideoRequest, queryVideoTask, submitErrorMessage, submitRetryDelayMs, taskOutput, type TaskOutput } from "../../../src/server/video-task-client.ts";
 import { estimateVideoCost, outputSeconds } from "../../../src/server/video-cost-estimate.ts";
 import { originOf } from "../lib/http.ts";
 import { assetKey } from "../lib/r2.ts";
@@ -51,9 +52,14 @@ async function resolveUrls(ctx: WorkerContext, auth: ModelStudioAuth, model: Vid
   return { urls, ossResolve: [...urls.values()].some((u) => u.startsWith("oss://")) };
 }
 
+/** False while a pending result is backing off after a 429/5xx submit. */
+export const isSubmitDue = (result: ModelResult): boolean => !result.submitRetry || Date.now() >= result.submitRetry.retryAt;
+
 async function submitVideo(ctx: WorkerContext, runId: string, modelKey: string, leaseToken: string): Promise<void> {
   const found = await findRunResult(ctx, runId, modelKey);
-  if (!found || found.result.status !== "pending") return;
+  // Re-checked under the lease: another executor may have just scheduled a later retry.
+  if (!found || found.result.status !== "pending" || !isSubmitDue(found.result)) return;
+  const retry = found.result.submitRetry;
   const models = (await getVideoCatalog(ctx)).models;
   // Results queued before the definition was recorded fall back to the live registry.
   const model = (found.result.modelSpec as VideoCatalogModel | undefined) ?? models.find((m) => m.key === modelKey);
@@ -70,7 +76,7 @@ async function submitVideo(ctx: WorkerContext, runId: string, modelKey: string, 
   if (!(await claimVideoSubmit(ctx, runId, modelKey, familyKeys, FAMILY_CONCURRENCY[model.family], leaseToken))) return; // retry next tick
   const genInputs = found.inputs as import("../../../src/server/video-payload-builder.ts").VideoGenerationInputs;
   const prefix = runPrefix(found.projectId, found.taskId, runId);
-  let result: ModelResult = { ...found.result, status: "running" };
+  let result: ModelResult = { ...found.result, status: "running", submitRetry: undefined };
   let persisted = false;
   try {
     const { urls, ossResolve } = await resolveUrls(ctx, auth, model, result.apiModel, prefix, genInputs.refs);
@@ -80,8 +86,16 @@ async function submitVideo(ctx: WorkerContext, runId: string, modelKey: string, 
     const submittedAt = new Date().toISOString();
     const outcome = await createVideoTask(auth.endpoint, auth.apiKey, body, ossResolve);
     result = { ...result, submittedAt, submitLatencyMs: outcome.latencyMs, httpStatus: outcome.httpStatus, requestId: outcome.requestId };
-    if (!outcome.ok) result = { ...result, status: "error", error: outcome.error ?? "Request failed" };
-    else {
+    if (!outcome.ok) {
+      // No sleeping inside an invocation: the result goes back to "pending" (freeing its family
+      // slot) and a later step or cron tick resubmits it once the backoff has passed.
+      const attempts = (retry?.attempts ?? 0) + 1;
+      const firstAttemptAt = retry?.firstAttemptAt ?? Date.parse(submittedAt);
+      const delayMs = submitRetryDelayMs(outcome, attempts, Date.now() - firstAttemptAt);
+      result = delayMs === null
+        ? { ...result, status: "error", error: submitErrorMessage(outcome, attempts) }
+        : { ...result, status: "pending", submitRetry: { attempts, firstAttemptAt, retryAt: Date.now() + delayMs } };
+    } else {
       const out = taskOutput(outcome.data);
       if (!out.taskId) result = { ...result, status: "error", error: "Model Studio accepted the request but returned no task_id" };
       else {

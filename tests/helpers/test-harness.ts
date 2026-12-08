@@ -19,6 +19,8 @@ delete process.env.AIDGE_ENDPOINT;
 
 /** Fast Aidge and Model Studio video polling for tests (production defaults are 10s / 15s). */
 export const TEST_POLL_INTERVAL_MS = 30;
+/** First video submit retry delay in tests (production default is 5s). */
+export const TEST_SUBMIT_RETRY_BASE_MS = 5;
 
 export type Mock = ReturnType<typeof startMockModelStudio>;
 
@@ -41,7 +43,7 @@ export const FAST_LATENCIES = {
   "qwen-image-3.0": 30, "qwen-image-3.0-pro": 60, "qwen-image-2.1-pro": 90, "qwen-image-2.1-turbo": 300,
 };
 
-export async function createHarness(): Promise<Harness> {
+export async function createHarness({ submitRetryBaseMs = TEST_SUBMIT_RETRY_BASE_MS } = {}): Promise<Harness> {
   const root = mkdtempSync(join(tmpdir(), "qwen-studio-test-"));
   const imagesDir = join(root, "images");
   const publicDir = join(root, "public");
@@ -52,7 +54,7 @@ export async function createHarness(): Promise<Harness> {
 
   const h: Harness = {
     mock,
-    app: startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS, videoPollIntervalMs: TEST_POLL_INTERVAL_MS }),
+    app: startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS, videoPollIntervalMs: TEST_POLL_INTERVAL_MS, videoSubmitRetryBaseMs: submitRetryBaseMs }),
     imagesDir,
     publicDir,
     responses,
@@ -86,7 +88,7 @@ export async function createHarness(): Promise<Harness> {
     },
     async restart() {
       await h.app.stop();
-      h.app = startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS, videoPollIntervalMs: TEST_POLL_INTERVAL_MS });
+      h.app = startApp({ port: 0, imagesDir, publicDir, translationPollIntervalMs: TEST_POLL_INTERVAL_MS, videoPollIntervalMs: TEST_POLL_INTERVAL_MS, videoSubmitRetryBaseMs: submitRetryBaseMs });
     },
     async close() {
       await h.app.stop();
