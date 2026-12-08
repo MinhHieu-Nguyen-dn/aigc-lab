@@ -25,9 +25,11 @@ export interface VideoPollingState {
   activeSlots: Map<string, string>;
   /** Submissions waiting for a free slot, per family, in arrival order. */
   waiting: Map<string, { id: string; start: () => void }[]>;
+  /** First backoff delay before resubmitting a create call answered with 429/5xx. */
+  submitRetryBaseMs: number;
   /** Set on app stop so in-flight work does not schedule new timers or submissions. */
   stopped: boolean;
-  /** Aborted on app stop: cancels in-flight reference uploads and result downloads. */
+  /** Aborted on app stop: cancels in-flight reference uploads, submit backoffs and result downloads. */
   abort: AbortController;
 }
 

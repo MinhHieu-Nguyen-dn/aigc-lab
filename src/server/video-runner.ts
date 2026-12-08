@@ -3,8 +3,9 @@
  * video-run-input-snapshot), persists the run (ineligible models "skipped" up front, the rest
  * "pending") and returns immediately. Each runnable model then waits for
  * a slot of its provider family, resolves its references (data URI or temporary OSS upload), submits
- * an asynchronous video-synthesis task and hands the task id to the poller.
+ * an asynchronous video-synthesis task (retrying 429/5xx with backoff) and hands the task id to the poller.
  */
+import { setTimeout as sleep } from "node:timers/promises";
 import type { AppContext } from "./app-context.ts";
 import { newId, nowIso } from "./db.ts";
 import { HttpError } from "./http-utils.ts";
@@ -17,7 +18,7 @@ import { acquireSlot, releaseSlot } from "./video-family-gate.ts";
 import { VideoMediaResolver } from "./video-media-uploader.ts";
 import { abbreviatedRefUrl, buildVideoBody, type VideoGenerationInputs } from "./video-payload-builder.ts";
 import { snapshotRunInputs } from "./video-run-input-snapshot.ts";
-import { createVideoTask, describeVideoRequest, taskOutput } from "./video-task-client.ts";
+import { createVideoTask, describeVideoRequest, submitErrorMessage, submitRetryDelayMs, taskOutput, type VideoCallOutcome } from "./video-task-client.ts";
 import { finishResult, resultKey, scheduleVideoTaskPoll, trackVideoWork } from "./video-task-poller.ts";
 
 interface VideoRunJob {
@@ -56,6 +57,29 @@ export function startVideoRun(ctx: AppContext, tid: string, requestedModels?: un
   return getRun(ctx, runId);
 }
 
+/**
+ * The create call, repeated with backoff while Model Studio answers 429/5xx (the model keeps its
+ * family slot meanwhile). Returns null when nothing may be submitted any more: the app is stopping
+ * (the result stays "running" without a task id, which the next start marks as interrupted) or the
+ * run was deleted. A stop during the backoff rejects the sleep.
+ */
+async function createWithRetry(ctx: AppContext, runId: string, modelKey: string, create: () => Promise<VideoCallOutcome>) {
+  const firstAttemptAt = Date.now();
+  for (let attempts = 1; ; attempts++) {
+    // Never create a billable upstream task while shutting down.
+    if (ctx.videoPolling.stopped) return null;
+    const submittedAt = nowIso();
+    const outcome = await create();
+    const delayMs = submitRetryDelayMs(outcome, attempts, Date.now() - firstAttemptAt, ctx.videoPolling.submitRetryBaseMs);
+    if (delayMs === null) return { submittedAt, outcome, attempts };
+    await sleep(delayMs, undefined, { signal: ctx.videoPolling.abort.signal });
+    if (!findRunResult(ctx, runId, modelKey)) {
+      releaseSlot(ctx, resultKey(runId, modelKey));
+      return null;
+    }
+  }
+}
+
 async function submitModel(job: VideoRunJob, model: VideoCatalogModel): Promise<void> {
   const { ctx, runId } = job;
   const found = findRunResult(ctx, runId, model.key);
@@ -69,13 +93,11 @@ async function submitModel(job: VideoRunJob, model: VideoCatalogModel): Promise<
     // The recorded body uses the abbreviated media stand-ins, never data URIs or upload keys.
     const shown = buildVideoBody(model, job.genInputs, abbreviatedRefUrl).body;
     result = { ...result, request: describeVideoRequest(job.auth.endpoint, shown, ossResolve) };
-    // Never create a billable upstream task while shutting down; the result stays "running" without a
-    // task id, which the next start marks as interrupted.
-    if (ctx.videoPolling.stopped) return;
-    const submittedAt = nowIso();
-    const outcome = await createVideoTask(job.auth.endpoint, job.auth.apiKey, body, ossResolve);
+    const submitted = await createWithRetry(ctx, runId, model.key, () => createVideoTask(job.auth.endpoint, job.auth.apiKey, body, ossResolve));
+    if (!submitted) return;
+    const { submittedAt, outcome, attempts } = submitted;
     result = { ...result, submittedAt, submitLatencyMs: outcome.latencyMs, httpStatus: outcome.httpStatus, requestId: outcome.requestId };
-    if (!outcome.ok) return finishResult(ctx, runId, { ...result, status: "error", error: outcome.error ?? "Request failed" });
+    if (!outcome.ok) return finishResult(ctx, runId, { ...result, status: "error", error: submitErrorMessage(outcome, attempts) });
     const out = taskOutput(outcome.data);
     if (!out.taskId) return finishResult(ctx, runId, { ...result, status: "error", error: "Model Studio accepted the request but returned no task_id" });
     result = { ...result, upstreamTaskId: out.taskId, taskStatus: out.status || "PENDING" };

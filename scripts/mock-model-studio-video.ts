@@ -5,6 +5,7 @@
  *    - wrong key -> 401; missing `X-DashScope-Async: enable` -> 403 (like the real API)
  *    - missing model / input.prompt, malformed media -> 400 InvalidParameter
  *    - `oss://` media without `X-DashScope-OssResourceResolve: enable`, or never uploaded -> 400
+ *    - each status queued in `submitFailures` answers one valid create (429 throttling, 5xx server errors)
  *    - model containing "missing" -> 400 Model.NotFound; containing "fail" (but not "vfail") -> 400 InvalidParameter
  *    - otherwise -> 200 {output:{task_id, task_status:"PENDING"}, request_id}
  *  GET /api/v1/tasks/{id}: PENDING -> RUNNING -> SUCCEEDED on the `succeedAfterPolls`-th query
@@ -51,10 +52,12 @@ export interface MockVideoState {
   tasks: Map<string, MockVideoTask>;
   /** Upload policies handed out: upload_dir -> model. */
   policies: Map<string, string>;
+  /** HTTP statuses (429/5xx) returned, in order, to the next valid create requests. */
+  submitFailures: number[];
 }
 
 export function createMockVideoState(): MockVideoState {
-  return { videoRequests: [], uploads: [], succeedAfterPolls: 2, hold: false, tasks: new Map(), policies: new Map() };
+  return { videoRequests: [], uploads: [], succeedAfterPolls: 2, hold: false, tasks: new Map(), policies: new Map(), submitFailures: [] };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -107,6 +110,9 @@ async function createTask(req: Request, state: MockVideoState, goodKey: string):
   if (!record.prompt) return finish(errorJson(400, "InvalidParameter", "Field 'input.prompt' is required"));
   const mediaError = validateMedia(input.media, state, record.ossResolve);
   if (mediaError) return finish(errorJson(400, "InvalidParameter", mediaError));
+  const failure = state.submitFailures.shift();
+  if (failure === 429) return finish(errorJson(429, "Throttling.RateQuota", "Requests rate limit exceeded."));
+  if (failure) return finish(errorJson(failure, "InternalError", "Service unavailable."));
   if (record.model.includes("missing")) return finish(errorJson(400, "Model.NotFound", "Model not exist."));
   if (record.model.includes("fail") && !record.model.includes("vfail")) return finish(errorJson(400, "InvalidParameter", `Model not supported: ${record.model}`));
   const task: MockVideoTask = { id: crypto.randomUUID(), model: record.model, parameters: record.parameters ?? {}, polls: 0, submitTime: stamp(new Date()) };

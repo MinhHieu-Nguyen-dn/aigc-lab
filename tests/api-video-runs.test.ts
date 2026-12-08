@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tinyMp4 } from "../scripts/mock-model-studio-video.ts";
 import { DEFAULT_VIDEO_CATALOG } from "../src/server/video-catalog-defaults.ts";
+import { SUBMIT_MAX_ATTEMPTS } from "../src/server/video-task-client.ts";
 import { createHarness, MOCK_GOOD_KEY, pngBytes, setupTask, TEST_POLL_INTERVAL_MS, type Harness } from "./helpers/test-harness.ts";
 
 let h: Harness;
@@ -186,6 +187,41 @@ describe("video runs", () => {
     expect(byKey["wan-vfail"]).toMatchObject({ status: "error", taskStatus: "FAILED", error: "InternalError.Algo: Video generation failed" });
     expect(byKey["wan-missing"]).toMatchObject({ status: "error", httpStatus: 400, error: "Model.NotFound: Model not exist." });
     expect(byKey["wan3.0-video"]!.status).toBe("ok");
+  });
+
+  test("429 and 5xx at submit are retried until the task is accepted", async () => {
+    h.mock.video.videoRequests.length = 0;
+    h.mock.video.submitFailures = [429, 503];
+    const tid = await videoTask("throttled", { prompt: "x", models: ["wan3.0-video"] });
+    const run = await runAndWait(tid);
+    expect(run.results[0]).toMatchObject({ status: "ok", httpStatus: 200 });
+    expect(run.results[0]!.error).toBeUndefined();
+    expect(h.mock.video.videoRequests.map((r) => r.status)).toEqual([429, 503, 200]);
+    expect(h.mock.video.submitFailures).toEqual([]);
+  });
+
+  test("a submit that stays rate-limited gives up after a bounded number of attempts", async () => {
+    h.mock.video.videoRequests.length = 0;
+    h.mock.video.submitFailures = Array.from({ length: SUBMIT_MAX_ATTEMPTS }, () => 429);
+    try {
+      const tid = await videoTask("exhausted", { prompt: "x", models: ["wan3.0-video"] });
+      const run = await runAndWait(tid);
+      expect(run.results[0]).toMatchObject({
+        status: "error", httpStatus: 429,
+        error: `Throttling.RateQuota: Requests rate limit exceeded. (gave up after ${SUBMIT_MAX_ATTEMPTS} attempts)`,
+      });
+      expect(h.mock.video.videoRequests).toHaveLength(SUBMIT_MAX_ATTEMPTS);
+    } finally {
+      h.mock.video.submitFailures = [];
+    }
+  });
+
+  test("other create errors are not retried", async () => {
+    h.mock.video.videoRequests.length = 0;
+    const tid = await videoTask("rejected", { prompt: "x", models: ["wan-missing"] });
+    const run = await runAndWait(tid);
+    expect(run.results[0]).toMatchObject({ status: "error", httpStatus: 400, error: "Model.NotFound: Model not exist." });
+    expect(h.mock.video.videoRequests).toHaveLength(1);
   });
 
   test("polling resumes after a restart", async () => {

@@ -13,7 +13,7 @@ import { getVideoCatalog } from "../store/catalog.ts";
 import type { WorkerContext } from "../context.ts";
 import { acquireResultLease, findRunResult, getRun, markResultInterrupted, releaseResultLease, unfinishedResults } from "../store/runs.ts";
 import { executeImageResult } from "./image-step.ts";
-import { executeVideoResult } from "./video-step.ts";
+import { executeVideoResult, isSubmitDue } from "./video-step.ts";
 
 const POLL_DUE_MS = 10_000;
 /** Leases cover the whole unit of work so a live executor is never stolen from. */
@@ -32,6 +32,7 @@ async function executeOne(ctx: WorkerContext, runId: string, result: ModelResult
 export async function stepRun(ctx: WorkerContext, runId: string): Promise<RunJson> {
   await getRun(ctx, runId); // 404 when missing
   for (const result of await unfinishedResults(ctx, runId)) {
+    if (result.status === "pending" && !isSubmitDue(result)) continue;
     if (result.status === "running" && result.upstreamTaskId) {
       const meta = await first<{ last_poll_at: string | null }>(ctx.db, "SELECT last_poll_at FROM run_results WHERE run_id = ? AND model_key = ?", runId, result.modelKey);
       if (!isDue(meta?.last_poll_at, POLL_DUE_MS)) continue;
@@ -115,7 +116,7 @@ export async function advanceRunningRuns(ctx: WorkerContext, budget?: Subrequest
         if (!leaseToken) continue;
         polls++;
         try { await executeVideoResult(ctx, id, row.model_key, leaseToken); } finally { await releaseResultLease(ctx, id, row.model_key, leaseToken); }
-      } else if (result.status === "pending" && video && submits < 3) {
+      } else if (result.status === "pending" && video && submits < 3 && isSubmitDue(result)) {
         const family = videoModels.find((m) => m.key === row.model_key)?.family;
         if (budget && !budget.consume(submitCost(family, inputs))) continue;
         const leaseToken = await acquireResultLease(ctx, id, row.model_key, VIDEO_LEASE_MS);
