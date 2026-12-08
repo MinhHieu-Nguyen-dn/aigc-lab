@@ -3,8 +3,8 @@
  */
 import { h, button } from './dom-helpers.js';
 
-/** Open a modal with a title and arbitrary content. Closes on ×, Esc, or backdrop click. */
-export function openModal({ title, content, wide = false, onClose }) {
+/** Open a modal with a title and arbitrary content. Closes on ×, Esc, or (unless turned off) backdrop click. */
+export function openModal({ title, content, wide = false, onClose, dismissOnBackdrop = true }) {
   const dialog = h('dialog', { class: `modal${wide ? ' modal-wide' : ''}` });
   const close = () => { if (dialog.open) dialog.close(); };
   dialog.append(h('div', { class: 'modal-inner' },
@@ -14,7 +14,7 @@ export function openModal({ title, content, wide = false, onClose }) {
     h('div', { class: 'modal-body' }, content)));
   dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); });
   // The dialog element itself has no padding, so a click whose target is the dialog is a backdrop click.
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+  dialog.addEventListener('click', (e) => { if (dismissOnBackdrop && e.target === dialog) close(); });
   document.body.append(dialog);
   dialog.showModal();
   return { dialog, close };

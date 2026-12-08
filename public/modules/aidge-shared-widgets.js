@@ -3,6 +3,7 @@
  * the "not configured" banner, language selects, status pills, error cards, money formatting,
  * local-vs-remote media URL resolution and the elapsed-time ticker for running jobs.
  */
+import { selectSettingsTab } from './settings-tab-state.js';
 import { h, button } from './dom-helpers.js';
 import { api } from './api-client.js';
 import { openSettings } from './navigation-controller.js';
@@ -38,7 +39,7 @@ export async function renderNotConfiguredBanner(host) {
     h('div', { class: 'tl-banner-text' },
       h('strong', {}, 'Aidge API key not configured'),
       h('span', { class: 'muted small' }, 'Add your Aidge key in Global settings (or set AIDGE_API_KEY) before translating.')),
-    button('Open Global settings', () => void openSettings(), { variant: 'primary' })));
+    button('Open Global settings', () => { selectSettingsTab('credentials'); void openSettings(); }, { variant: 'primary' })));
 }
 
 /** code -> label lookup over any number of `{code,label}` lists. */

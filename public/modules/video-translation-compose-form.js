@@ -1,5 +1,5 @@
 /**
- * Video Translation compose panel: public video URL with a <video> preview, capability toggles
+ * Video Translation compose panel: model picker, public video URL with a <video> preview, capability toggles
  * (Speech / Visual, at least one), languages filtered by the selected capabilities, speech and
  * visual options shown only for their capability, limits and a per-second price estimate.
  * The draft survives leaving the view. Submitting POSTs /api/translations/video.
@@ -8,13 +8,14 @@ import { h, button } from './dom-helpers.js';
 import { api } from './api-client.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { languageSelect, isHttpUrl, switchField, formatUsd } from './aidge-shared-widgets.js';
+import { createTranslationModelPicker } from './translation-model-picker.js';
 
 const PRICE = { speech: 0.015, visual: 0.024, both: 0.039 };
 const MAX_SECONDS = 180;
 const SUBTITLE_MODES = [['erase', 'Erase'], ['replace', 'Replace'], ['none', 'None']];
 
 const draft = {
-  videoUrl: '', capabilities: ['speech'], sourceLanguage: '', targetLanguage: '', subtitleMode: 'erase',
+  model: '', videoUrl: '', capabilities: ['speech'], sourceLanguage: '', targetLanguage: '', subtitleMode: 'erase',
   eraseOnly: false, removeLogo: false, enableQualityCheck: false,
 };
 
@@ -38,6 +39,7 @@ function segmented({ label, options, isOn, onPick }) {
 }
 
 export function createVideoTranslationComposeForm({ languages, onSubmitted }) {
+  const modelPicker = createTranslationModelPicker({ id: 'tl-video-model', kind: 'video', initial: draft.model, onChange: (key) => { draft.model = key; } });
   const urlInput = h('input', {
     type: 'url', id: 'tl-video-url', value: draft.videoUrl, placeholder: 'https://example.com/clip.mp4',
     autocomplete: 'off', spellcheck: false, inputmode: 'url', 'aria-describedby': 'tl-video-url-note',
@@ -125,6 +127,8 @@ export function createVideoTranslationComposeForm({ languages, onSubmitted }) {
     const body = { videoUrl: urlInput.value.trim(), capabilities: [...draft.capabilities], sourceLanguage: draft.sourceLanguage };
     if (!targetOptional() && draft.targetLanguage) body.targetLanguage = draft.targetLanguage;
     if (has('speech') && draft.subtitleMode !== 'none') body.subtitleMode = draft.subtitleMode;
+    // Without a loaded catalog the key is empty and the server picks its default video model.
+    if (modelPicker.value()) body.model = modelPicker.value();
     if (has('visual')) Object.assign(body, { eraseOnly: draft.eraseOnly, removeLogo: draft.removeLogo, enableQualityCheck: draft.enableQualityCheck });
     try {
       const job = await api.post('/api/translations/video', body);
@@ -159,6 +163,7 @@ export function createVideoTranslationComposeForm({ languages, onSubmitted }) {
 
   const form = h('form', { class: 'panel stack tl-compose', 'aria-labelledby': 'tl-video-compose-title', onSubmit: (e) => { e.preventDefault(); void submit(); } },
     h('h2', { id: 'tl-video-compose-title', class: 'tl-panel-title' }, 'Compose'),
+    modelPicker.field,
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'tl-video-url' }, 'Video URL'), urlInput,
       h('p', { class: 'field-note', id: 'tl-video-url-note' }, 'Aidge downloads this URL, so it must be publicly reachable. MP4 or MOV, up to 200 MB and 3 minutes; processing takes about as long as the video.')),
     preview, caps,

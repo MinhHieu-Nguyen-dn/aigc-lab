@@ -246,3 +246,8 @@ input[type="url"] {
   .tl-progress::after { left: 0; width: 100%; opacity: .5; }
   .tl-job-card:hover, .tl-job-card:hover .tl-job-thumb img, .tl-swap:hover:not(:disabled) { transform: none; }
 }
+
+/* ---------- model picker ---------- */
+.tl-model-hint { display: flex; flex-direction: column; gap: 2px; }
+.tl-model-hint code { font-size: .78rem; }
+.tl-model-note { color: var(--text); }
