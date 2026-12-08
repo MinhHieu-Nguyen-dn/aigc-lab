@@ -3,7 +3,7 @@
  * drives when /api/capabilities reports runDriver "client". JSON shapes match the Bun API.
  */
 import { toCompileResponse } from "./compile-response.ts";
-import { json, readJsonObject } from "../lib/http.ts";
+import { json, readJsonBody } from "../lib/http.ts";
 import type { Router } from "../../../src/server/router.ts";
 import type { WorkerContext } from "../context.ts";
 import { getTask } from "../store/projects.ts";
@@ -15,7 +15,7 @@ import { pollRunInBackground, stepRun } from "../runs/advance.ts";
 export function registerRunRoutes(router: Router<WorkerContext>): void {
   router
     .add("POST", "/api/tasks/:tid/compile", async (req, p, ctx) => {
-      const body = await readJsonObject(req);
+      const body = await readJsonBody(req);
       if ((await getTask(ctx, p.tid!)).kind === "video") {
         const compiled = await compileVideoTask(ctx, p.tid!, body.models);
         const perModel: Record<string, unknown> = {};
@@ -25,7 +25,7 @@ export function registerRunRoutes(router: Router<WorkerContext>): void {
       return json({ kind: "image", ...toCompileResponse(await compileImageTask(ctx, p.tid!, body.models)) });
     })
     .add("POST", "/api/tasks/:tid/runs", async (req, p, ctx) => {
-      const body = await readJsonObject(req);
+      const body = await readJsonBody(req);
       return json(await startRun(ctx, p.tid!, body.models), 202);
     })
     .add("GET", "/api/tasks/:tid/runs", async (_req, p, ctx) => {

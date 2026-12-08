@@ -3,7 +3,7 @@
  * multipart (compat, small files) and a raw body with filename/role in the query — the
  * Workers UI uses the raw path so large video refs stream into R2 without double buffering.
  */
-import { HttpError, json, readJsonObject } from "../lib/http.ts";
+import { HttpError, json, readJsonBody } from "../lib/http.ts";
 import type { Router } from "../../../src/server/router.ts";
 import { parseRole, MAX_IMAGE_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_BYTES } from "../../../src/server/ref-media-validation.ts";
 import type { WorkerContext } from "../context.ts";
@@ -41,7 +41,7 @@ export function registerRefRoutes(router: Router<WorkerContext>): void {
     })
     .add("PUT", "/api/tasks/:tid/refs/order", async (req, p, ctx) => {
       await getTask(ctx, p.tid!);
-      await reorderRefs(ctx, p.tid!, (await readJsonObject(req)).ids);
+      await reorderRefs(ctx, p.tid!, (await readJsonBody(req)).ids);
       return json(await getTask(ctx, p.tid!));
     })
     .add("DELETE", "/api/tasks/:tid/refs/:refId", async (_req, p, ctx) => {

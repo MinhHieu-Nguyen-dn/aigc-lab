@@ -7,7 +7,7 @@
  */
 import { languageCatalog } from "../../../src/server/aidge-languages.ts";
 import type { Router } from "../../../src/server/router.ts";
-import { json, readJsonObject } from "../lib/http.ts";
+import { json, readJsonBody } from "../lib/http.ts";
 import type { WorkerContext } from "../context.ts";
 import { getTranslationJob, listTranslationJobs } from "../store/translations.ts";
 import { advanceTranslationJob, deleteTranslationJob, parseKindFilter, startTranslation } from "../translation/engine.ts";
@@ -16,8 +16,8 @@ import { pollVideoJobOnRead } from "../translation/poller.ts";
 export function registerTranslationRoutes(router: Router<WorkerContext>): void {
   router
     .add("GET", "/api/aidge/languages", () => json(languageCatalog()))
-    .add("POST", "/api/translations/image", async (req, _p, ctx) => json(await startTranslation(ctx, "image", await readJsonObject(req)), 202))
-    .add("POST", "/api/translations/video", async (req, _p, ctx) => json(await startTranslation(ctx, "video", await readJsonObject(req)), 202))
+    .add("POST", "/api/translations/image", async (req, _p, ctx) => json(await startTranslation(ctx, "image", await readJsonBody(req)), 202))
+    .add("POST", "/api/translations/video", async (req, _p, ctx) => json(await startTranslation(ctx, "video", await readJsonBody(req)), 202))
     .add("GET", "/api/translations", async (req, _p, ctx) => {
       const kind = parseKindFilter(new URL(req.url).searchParams.get("kind"));
       return json({ jobs: await listTranslationJobs(ctx, kind) });

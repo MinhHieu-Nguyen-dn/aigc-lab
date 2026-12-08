@@ -5,7 +5,7 @@
  */
 import { probeEndpoint } from "../../../src/server/model-client.ts";
 import { maskKey } from "../../../src/server/key-masking.ts";
-import { HttpError, json, readJsonObject } from "../lib/http.ts";
+import { HttpError, json, readJsonBody } from "../lib/http.ts";
 import type { Router } from "../../../src/server/router.ts";
 import type { WorkerContext } from "../context.ts";
 import { modelStudioAuth, aidgeAuth } from "../context.ts";
@@ -25,7 +25,7 @@ export function registerCredentialRoutes(router: Router<WorkerContext>): void {
     .add("GET", "/api/credentials", (_req, _p, ctx) => json(managedView(ctx)))
     .add("PUT", "/api/credentials", () => { throw new HttpError(400, MANAGED_MESSAGE); })
     .add("POST", "/api/credentials/test", async (req, _p, ctx) => {
-      const body = await readJsonObject(req);
+      const body = await readJsonBody(req);
       if (typeof body.projectId === "string" && body.projectId) await getProject(ctx, body.projectId);
       const auth = modelStudioAuth(ctx);
       if (!auth) return json({ ok: false, kind: "invalid_key", message: "No credentials configured on the server", latencyMs: 0 });

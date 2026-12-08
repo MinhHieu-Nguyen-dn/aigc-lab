@@ -103,3 +103,18 @@ describe("projects, tasks, catalog", () => {
     expect(put.status).toBe(400);
   });
 });
+
+describe("JSON body cap", () => {
+  it("refuses oversized JSON bodies with 413 instead of buffering them", async () => {
+    const cookie = await login();
+    const huge = JSON.stringify({ name: "x".repeat(3 * 1024 * 1024) });
+    const res = await SELF.fetch("https://example.com/api/projects", {
+      method: "POST", headers: { cookie, "content-type": "application/json" }, body: huge,
+    });
+    expect(res.status).toBe(413);
+    expect((await res.json() as { error: string }).error).toContain("larger than 2 MB");
+    // A normal body still round-trips.
+    const ok = await api("POST", "/api/projects", cookie, { name: "Small" });
+    expect(ok.status).toBe(201);
+  });
+});

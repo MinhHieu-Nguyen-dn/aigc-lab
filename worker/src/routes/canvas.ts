@@ -12,7 +12,7 @@
  *   GET  /canvas/, presenter, demos and assets via the ASSETS binding
  */
 import { Router } from "../../../src/server/router.ts";
-import { errorResponse, HttpError, json, readJsonObject, readJsonObjectCapped } from "../lib/http.ts";
+import { errorResponse, HttpError, json, readJsonBody, readJsonObjectCapped } from "../lib/http.ts";
 import { modelStudioAuth, type WorkerContext } from "../context.ts";
 import { saveFromUrl, saveRecording } from "../canvas/save-run-files.ts";
 import { uploadToTemporaryStorage } from "../canvas/upload-run-file.ts";
@@ -33,12 +33,12 @@ export function createCanvasHandler(): (req: Request, pathname: string, ctx: Wor
       const creds = modelStudioAuth(ctx);
       return json({ ok: true, ffmpeg: null, ffmpegUnavailable: true, outDir: "canvas", creds: !!creds, host: creds?.origin ?? "" });
     })
-    .add("POST", "/canvas/local/save", async (req, _p, ctx) => json(await saveFromUrl(ctx, await readJsonObject(req), req.signal)))
+    .add("POST", "/canvas/local/save", async (req, _p, ctx) => json(await saveFromUrl(ctx, await readJsonBody(req), req.signal)))
     .add("POST", "/canvas/local/save-json", async (req, _p, ctx) =>
       json(await saveRecording(ctx, new URL(req.url).searchParams, await readJsonObjectCapped(req, MAX_RECORDING_BYTES))))
     .add("POST", "/canvas/local/split", () => errorResponse(501, FFMPEG_DISABLED))
     .add("POST", "/canvas/local/merge", () => errorResponse(501, FFMPEG_DISABLED))
-    .add("POST", "/canvas/local/upload", async (req, _p, ctx) => json(await uploadToTemporaryStorage(ctx, await readJsonObject(req))))
+    .add("POST", "/canvas/local/upload", async (req, _p, ctx) => json(await uploadToTemporaryStorage(ctx, await readJsonBody(req))))
     .add("GET", "/canvas/api/runs", async (_req, _p, ctx) => json(await listCanvasRuns(ctx.media)))
     .add("GET", "/canvas/output/:run/:file", (req, p, ctx) => serveCanvasOutput(ctx.media, p.run!, p.file!, req.headers.get("range")));
 
