@@ -11,6 +11,20 @@ import { flushAutosave } from './task-autosave.js';
 import { syncUrl } from './url-routes.js';
 
 const polling = new Set();
+const stepping = new Set();
+
+/** Free-plan deployments execute one model per step request; the poll loop drives them. */
+async function driveStep(runId) {
+  if (stepping.has(runId)) return;
+  stepping.add(runId);
+  try {
+    const run = await api.post(`/api/runs/${enc(runId)}/step`, {});
+    upsertRun(run);
+    emit('runs');
+  } catch { /* the poll loop surfaces errors */ } finally {
+    stepping.delete(runId);
+  }
+}
 const MAX_POLL_FAILURES = 10;
 const IMAGE_POLL_MS = 1000;
 const VIDEO_POLL_MS = 3000;
@@ -78,6 +92,7 @@ export function pollRun(runId, { video = false } = {}) {
       upsertRun(run);
       emit('runs');
       if (isVideoRun(run)) interval = VIDEO_POLL_MS;
+      if (!isFinished(run) && state.capabilities?.runDriver === 'client') void driveStep(runId);
       if (isFinished(run)) {
         polling.delete(runId);
         const { ok, failed, total } = summarize(run);

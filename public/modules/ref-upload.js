@@ -4,6 +4,7 @@
  * cap here only protects against absurdly large files (it mirrors the server's upload cap).
  */
 import { api, enc } from './api-client.js';
+import { state } from './app-state.js';
 import { formatBytes } from './format-helpers.js';
 import { showToast, reportError } from './toast-notifications.js';
 
@@ -38,6 +39,20 @@ export function describeResize(name, resized) {
 }
 
 /**
+ * One reference upload. Workers take the raw file body (streams into R2 server-side);
+ * Bun keeps the multipart shape. `role` is "ref" for images.
+ */
+export async function postRef(taskId, file, name, role) {
+  if (state.capabilities?.refUpload === 'raw') {
+    return api.post(`/api/tasks/${enc(taskId)}/refs?filename=${enc(name)}&role=${enc(role)}`, file);
+  }
+  const form = new FormData();
+  form.append('file', file, name);
+  if (role !== 'ref') form.append('role', role);
+  return api.post(`/api/tasks/${enc(taskId)}/refs`, form);
+}
+
+/**
  * Upload files one by one (keeps their order as #N, #N+1…).
  * Returns the number uploaded; toasts a notice for every image the server had to scale down.
  */
@@ -46,10 +61,9 @@ export async function uploadRefFiles(taskId, files) {
   for (const file of files) {
     const problem = validateRefFile(file);
     if (problem) { showToast(problem, 'error'); continue; }
-    const form = new FormData();
-    form.append('file', file, file.name || `pasted-${Date.now()}.png`);
+    const name = file.name || `pasted-${Date.now()}.png`;
     try {
-      const ref = await api.post(`/api/tasks/${enc(taskId)}/refs`, form);
+      const ref = await postRef(taskId, file, name, 'ref');
       uploaded += 1;
       if (ref?.resized) showToast(describeResize(file.name || 'Image', ref.resized), 'info', 8000);
     } catch (err) {

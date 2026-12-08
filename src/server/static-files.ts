@@ -2,14 +2,18 @@
  * Static file serving:
  *  - `/files/*` -> images/projects/** and images/translations/** only (read-only, traversal-safe;
  *    never the DB or credential files). Single byte ranges are honoured so result videos can seek.
- *  - everything else non-API -> public/ with an index.html fallback for extensionless SPA paths
- *    (deep links such as /projects/:pid/tasks/:tid). /api, /files and /canvas are never shadowed.
+ *  - everything else non-API -> public/ with an index.html fallback only for the client route
+ *    shapes (deep links such as /projects/:pid/tasks/:tid; see spa-paths). /api, /files and
+ *    /canvas are never shadowed; extensionless typos are real 404s.
  */
 import { statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { AppContext } from "./app-context.ts";
 import { errorResponse } from "./http-utils.ts";
 import { safeResolve } from "./paths.ts";
+import { isSpaPath } from "./spa-paths.ts";
+
+export { isSpaPath } from "./spa-paths.ts";
 
 function isFile(path: string): boolean {
   try {
@@ -43,21 +47,6 @@ export function serveImagesFile(ctx: AppContext, subPath: string, range?: string
   const allowed = !!target && SERVED_ROOTS.some((root) => target.startsWith(resolve(ctx.imagesDir, root) + sep));
   if (!target || !allowed || !isFile(target)) return errorResponse(404, "File not found");
   return fileResponse(target, "private, max-age=3600", range);
-}
-
-/** Prefixes owned by other handlers or apps; the SPA fallback must never answer for them. */
-const NON_SPA_PREFIXES = ["/api", "/files", "/canvas"];
-
-/** Route shapes the SPA router understands (url-routes.js); other paths are real 404s. */
-const SPA_ROUTE = /^\/(?:projects\/[^/]+(?:\/tasks\/[^/]+(?:\/runs\/[^/]+)?)?|settings|history|leaderboard|tools\/(?:image-translation|video-translation))$/;
-
-/** True when a known extensionless client route should be answered with the SPA shell (index.html). */
-export function isSpaPath(pathname: string): boolean {
-  if (NON_SPA_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"))) return false;
-  const last = pathname.split("/").pop() ?? "";
-  if (last.includes(".")) return false;
-  const clean = pathname.replace(/\/+$/, "") || "/";
-  return clean === "/" || SPA_ROUTE.test(clean);
 }
 
 export function servePublic(ctx: AppContext, pathname: string): Response {

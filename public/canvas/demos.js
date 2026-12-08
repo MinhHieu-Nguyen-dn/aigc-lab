@@ -17,7 +17,7 @@ const T = {
   complete: ['Complete', 'Hoàn tất'],
   partial: ['Partial', 'Một phần'],
   lang: ['Tiếng Việt', 'English'],
-  empty: ['No recorded runs yet. Seed the demos: bun scripts/seed-canvas-demos.ts <recordings dir>', 'Chưa có bản ghi nào. Nạp demo: bun scripts/seed-canvas-demos.ts <thư mục bản ghi>'],
+  empty: ['No recorded runs yet. Seed the demos (local: bun scripts/seed-canvas-demos.ts; hosted: node worker/scripts/seed-demos.mjs).', 'Chưa có bản ghi nào. Nạp demo (local: bun scripts/seed-canvas-demos.ts; hosted: node worker/scripts/seed-demos.mjs).'],
   loadFail: ['Could not list the recorded runs', 'Không tải được danh sách bản ghi'],
   all: ['All demos', 'Tất cả demo'],
   foot: ['Every run from the live workspace is recorded and appears here automatically.', 'Mọi lượt chạy trong không gian làm việc live đều được ghi lại và tự xuất hiện ở đây.'],

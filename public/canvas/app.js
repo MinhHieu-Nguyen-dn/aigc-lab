@@ -779,7 +779,7 @@ async function checkServer() {
   try {
     const r = await fetch('/canvas/local/status', { cache: 'no-store' });
     const d = await r.json();
-    SERVER = { ok: !!d.ok, ffmpeg: d.ffmpeg || null, creds: !!d.creds, outDir: d.outDir, checked: true };
+    SERVER = { ok: !!d.ok, ffmpeg: d.ffmpeg || null, ffmpegUnavailable: !!d.ffmpegUnavailable, creds: !!d.creds, outDir: d.outDir, checked: true };
     CFG = { host: typeof d.host === 'string' ? d.host : '' };
   } catch { SERVER = { ok: false, ffmpeg: null, creds: false, checked: true }; }
 }
@@ -1934,7 +1934,9 @@ function summaryBlock() {
 RENDER.final = () => {
   const F = S.final, single = vMode() === 'single';
   let h = '';
-  if (SERVER.checked && SERVER.ok && !SERVER.ffmpeg) {
+  if (SERVER.checked && SERVER.ok && SERVER.ffmpegUnavailable) {
+    h += `<div class="warnbox">Video editing (split/merge) is not available on this hosted deployment — ffmpeg cannot run on Cloudflare Workers. Recorded demos still play.</div>`;
+  } else if (SERVER.checked && SERVER.ok && !SERVER.ffmpeg) {
     h += `<div class="warnbox">${t('ffmpegMissing')}</div>
       <div class="cmd"><code>brew install ffmpeg</code><button class="btn sm" data-act="copy" data-text="brew install ffmpeg">${t('copy')}</button></div>`;
   } else if (SERVER.ffmpeg) h += `<div class="note">${icon('target', 12)} ${t('ffmpegOk')}</div>`;

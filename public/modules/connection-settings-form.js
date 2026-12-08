@@ -80,6 +80,26 @@ export function createConnectionSettingsForm({ scope, projectId, onChanged }) {
   function apply(data) {
     const info = readConnection(data, scope);
     own = info.own;
+    if (data?.managed) {
+      endpoint.value = own?.endpoint ?? data?.global?.endpoint ?? '';
+      endpoint.disabled = true;
+      apiKey.value = '';
+      apiKey.disabled = true;
+      apiKey.placeholder = 'Managed by the server';
+      saveBtn.disabled = true;
+      clearBtn.disabled = true;
+      clearBtn.hidden = true;
+      keyNote.textContent = own?.hasKey ? `Server key: ${own.apiKeyMasked ?? '(masked)'}` : 'No server key configured.';
+      sourceNote.hidden = false;
+      sourceNote.textContent = scope === 'global'
+        ? 'This hosted deployment keeps credentials as server secrets. Edit them with wrangler secret put; they cannot be changed here.'
+        : 'This hosted deployment uses the server-managed Global credentials for every project.';
+      return;
+    }
+    endpoint.disabled = false;
+    apiKey.disabled = false;
+    saveBtn.disabled = false;
+    clearBtn.disabled = false;
     endpoint.value = own?.endpoint ?? '';
     apiKey.value = '';
     apiKey.placeholder = own?.hasKey ? `Stored: ${own.apiKeyMasked ?? '••••'} (leave empty to keep)` : 'Paste API key';

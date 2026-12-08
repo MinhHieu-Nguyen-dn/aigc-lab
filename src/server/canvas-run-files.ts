@@ -12,13 +12,12 @@ import { HttpError } from "./http-utils.ts";
 import { enginePath, requireFileName, requireRunId, runFile, runFolder } from "./canvas-paths.ts";
 import { canvasCredentials, requireCanvasCredentials } from "./canvas-model-studio-proxy.ts";
 import { fetchPolicy, uploadFile } from "./video-media-uploader.ts";
+import { allowedResultUrl } from "./canvas-run-policy.ts";
+
+export { MAX_RECORDING_BYTES } from "./canvas-run-policy.ts";
 
 const MEDIA = /\.(png|jpe?g|webp|mp4)$/i;
 const RECORDING_NAMES = new Set(["run.json", "meta.json"]);
-/** Recordings carry shrunk photos and bounded call logs; a few MB is the legitimate ceiling. */
-export const MAX_RECORDING_BYTES = 5 * 1024 * 1024;
-/** Result objects live on OSS virtual-host or path-style hosts, not on other Alibaba Cloud services. */
-const OSS_HOST = /^(?:[a-z0-9-]+\.)?oss-[a-z0-9-]+\.aliyuncs\.com$/i;
 const MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -26,18 +25,7 @@ const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg"
 
 /** Result URLs come from Alibaba Cloud OSS; the saved endpoint's own origin is accepted too (local mocks). */
 export function allowedSource(ctx: AppContext, raw: unknown): URL {
-  if (typeof raw !== "string" || raw.length > 4096) throw new HttpError(400, "'url' must be a URL string");
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new HttpError(400, "'url' is not a valid URL");
-  }
-  const oss = url.protocol === "https:" && OSS_HOST.test(url.hostname);
-  const savedOrigin = canvasCredentials(ctx)?.origin;
-  if (!oss && url.origin !== savedOrigin) throw new HttpError(400, "'url' must be an https Alibaba Cloud OSS result URL");
-  if (url.username || url.password) throw new HttpError(400, "'url' must not carry credentials");
-  return url;
+  return allowedResultUrl(raw, canvasCredentials(ctx)?.origin);
 }
 
 /** POST /canvas/local/save `{url, run, name}` -> `{path, file, bytes}`. */

@@ -18,6 +18,7 @@ import { fileUrl, runDir } from "./paths.ts";
 import { refDataUri } from "./ref-store.ts";
 import { getRun, insertRun, markRunDone, runExists, saveResult, type ModelResult, type ResultImage, type RunJson } from "./run-store.ts";
 import { compileTask } from "./task-compile-service.ts";
+import { extractImageUrls, extractMeta } from "./generation-result-meta.ts";
 import { buildBody } from "./upstream-payload-builder.ts";
 import type { RunInputs } from "./run-store.ts";
 import { getTask } from "./project-task-store.ts";
@@ -62,34 +63,6 @@ export function startRun(ctx: AppContext, tid: string, requestedModels?: unknown
     ctx.pendingRuns.add(done);
   }
   return getRun(ctx, runId);
-}
-
-/** Extracts image URLs from `output.choices[].message.content[].image`. */
-function extractImageUrls(output: unknown): string[] {
-  if (!isRecord(output) || !Array.isArray(output.choices)) return [];
-  const urls: string[] = [];
-  for (const choice of output.choices) {
-    const content = isRecord(choice) && isRecord(choice.message) ? choice.message.content : undefined;
-    if (!Array.isArray(content)) continue;
-    for (const item of content) if (isRecord(item) && typeof item.image === "string") urls.push(item.image);
-  }
-  return urls;
-}
-
-/** Optional response metadata; field names vary by model so several are checked. */
-function extractMeta(data: Record<string, unknown>) {
-  const output = isRecord(data.output) ? data.output : {};
-  const usage = isRecord(data.usage) ? data.usage : undefined;
-  const pick = (...vals: unknown[]) => vals.find((v) => v !== undefined && v !== null);
-  const seed = pick(output.seed, usage?.seed);
-  const rewritten = pick(output.actual_prompt, output.rewritten_prompt, output.rewrite_prompt);
-  return {
-    usage: data.usage,
-    seed: typeof seed === "number" ? seed : undefined,
-    rewrittenPrompt: typeof rewritten === "string" ? rewritten : undefined,
-    rewriteStatus: pick(output.rewrite_status, output.prompt_rewrite_status) as unknown,
-    imageCount: typeof usage?.image_count === "number" ? usage.image_count : undefined,
-  };
 }
 
 async function saveImage(job: RunJob, model: CatalogModel, url: string, i: number): Promise<ResultImage> {

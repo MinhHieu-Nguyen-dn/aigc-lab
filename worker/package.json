@@ -1,0 +1,19 @@
+{
+  "name": "aigc-lab-worker",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker port of Image Model Lab (Workers Free plan)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "cf-typegen": "wrangler types"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.11.1",
+    "typescript": "^5.7.3",
+    "vitest": "~3.2.0",
+    "wrangler": "^4.58.0"
+  }
+}

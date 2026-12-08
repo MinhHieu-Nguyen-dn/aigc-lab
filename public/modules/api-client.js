@@ -17,6 +17,11 @@ export const enc = (value) => encodeURIComponent(String(value));
 async function request(method, path, body) {
   const init = { method, headers: { Accept: 'application/json' } };
   if (body instanceof FormData) init.body = body;
+  else if (body instanceof Blob) {
+    // Raw file upload (Workers): the browser sets content-length from the File size.
+    init.body = body;
+    init.headers['Content-Type'] = body.type || 'application/octet-stream';
+  }
   else if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);

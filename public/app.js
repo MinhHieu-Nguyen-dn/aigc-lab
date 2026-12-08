@@ -62,9 +62,19 @@ window.addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); })
 document.addEventListener('visibilitychange', () => { if (document.hidden) void flushAutosave(); });
 window.addEventListener('pagehide', () => void flushAutosave());
 
+async function loadCapabilities() {
+  try {
+    const res = await fetch('/api/capabilities', { cache: 'no-store' });
+    if (res.ok) state.capabilities = await res.json();
+  } catch { /* offline or older server: defaults apply */ }
+  const logout = document.getElementById('logout-link');
+  if (logout && state.capabilities?.deployment === 'workers') logout.hidden = false;
+}
+
 async function boot() {
   renderSidebar(projectList);
   renderMain();
+  await loadCapabilities();
   const results = await Promise.allSettled([loadCatalog(), loadProjects()]);
   results.forEach((r, i) => {
     if (r.status === 'rejected') reportError(r.reason, i === 0 ? 'Could not load model catalog' : 'Could not load projects');

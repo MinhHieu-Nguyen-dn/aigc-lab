@@ -25,6 +25,8 @@ export interface ResultImage {
   origin?: string;
   /** Merged in from the ratings table when a run is read; never stored in the result JSON. */
   rating?: "like" | "dislike";
+  /** Set on read when the stored file expired (Worker R2 lifecycle); never persisted. */
+  expired?: boolean;
 }
 
 export interface ResultVideo {
@@ -37,6 +39,8 @@ export interface ResultVideo {
   origin?: string;
   /** Merged in from the ratings table when a run is read; never stored in the result JSON. */
   rating?: "like" | "dislike";
+  /** Set on read when the stored file expired (Worker R2 lifecycle); never persisted. */
+  expired?: boolean;
 }
 
 export interface ModelResult {
@@ -67,6 +71,8 @@ export interface ModelResult {
   taskStatus?: string;
   /** When the create call was sent (ISO); `latencyMs` runs from here to the terminal status. */
   submittedAt?: string;
+  /** Worker only: epoch ms of the first consecutive transient poll failure (retry bookkeeping). */
+  pollFailingSince?: number;
   submitLatencyMs?: number;
   videos?: ResultVideo[];
 }

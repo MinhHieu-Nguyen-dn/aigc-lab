@@ -8,6 +8,9 @@ import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSyn
 import { join } from "node:path";
 import { normaliseEndpoint } from "./endpoint-normalisation.ts";
 import { isRecord } from "./http-utils.ts";
+import { maskKey, sameOrigin } from "./key-masking.ts";
+
+export { maskKey, sameOrigin } from "./key-masking.ts";
 
 export interface StoredAuth {
   endpoint: string;
@@ -80,24 +83,6 @@ export function saveAuth(imagesDir: string, data: AuthFile): void {
   chmodSync(tmp, 0o600);
   renameSync(tmp, path);
   chmodSync(path, 0o600);
-}
-
-/** `sk-abcdef123456789f3a...` -> `sk-****9f3a`; short keys only reveal their last 4 chars (or nothing). */
-export function maskKey(key: string): string {
-  if (!key) return "";
-  if (key.length < 10) return "****";
-  if (key.length < 20) return `****${key.slice(-4)}`;
-  return `${key.slice(0, 3)}****${key.slice(-4)}`;
-}
-
-/** True when both endpoints are valid URLs with the same scheme + host + port. */
-export function sameOrigin(a: string | undefined | null, b: string | undefined | null): boolean {
-  if (!a || !b) return false;
-  try {
-    return new URL(a).origin === new URL(b).origin;
-  } catch {
-    return false;
-  }
 }
 
 /**

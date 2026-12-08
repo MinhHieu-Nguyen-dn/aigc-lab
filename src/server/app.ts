@@ -21,6 +21,7 @@ import { serveImagesFile, servePublic } from "./static-files.ts";
 import { DEFAULT_POLL_INTERVAL_MS, recoverTranslationJobs, stopTranslationPolling } from "./translation-video-poller.ts";
 import { DEFAULT_VIDEO_POLL_INTERVAL_MS, resumeVideoPolling, stopVideoPolling } from "./video-task-poller.ts";
 import { registerLeaderboardRoutes } from "./routes/leaderboard-routes.ts";
+import { registerCapabilitiesRoutes } from "./routes/capabilities-routes.ts";
 import { createCanvasHandler } from "./routes/canvas-routes.ts";
 
 export interface AppOptions {
@@ -65,6 +66,7 @@ export function buildRouter(): Router {
   registerImageRatingHistoryRoutes(router);
   registerAidgeTranslationRoutes(router);
   registerLeaderboardRoutes(router);
+  registerCapabilitiesRoutes(router);
   return router;
 }
 

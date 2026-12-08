@@ -6,19 +6,19 @@ import type { AppContext } from "./app-context.ts";
 import { errorResponse, HttpError } from "./http-utils.ts";
 
 export type Params = Record<string, string>;
-export type Handler = (req: Request, params: Params, ctx: AppContext) => Response | Promise<Response>;
+export type Handler<Ctx = AppContext> = (req: Request, params: Params, ctx: Ctx) => Response | Promise<Response>;
 
-interface Route {
+interface Route<Ctx> {
   method: string;
   regex: RegExp;
   names: string[];
-  handler: Handler;
+  handler: Handler<Ctx>;
 }
 
-export class Router {
-  private routes: Route[] = [];
+export class Router<Ctx = AppContext> {
+  private routes: Route<Ctx>[] = [];
 
-  add(method: string, pattern: string, handler: Handler): this {
+  add(method: string, pattern: string, handler: Handler<Ctx>): this {
     const names: string[] = [];
     const source = pattern
       .split("/")
@@ -35,7 +35,7 @@ export class Router {
   }
 
   /** Returns null when no route path matches (so the caller can 404). */
-  async handle(req: Request, pathname: string, ctx: AppContext): Promise<Response | null> {
+  async handle(req: Request, pathname: string, ctx: Ctx): Promise<Response | null> {
     let pathMatched = false;
     for (const route of this.routes) {
       const m = route.regex.exec(pathname);
