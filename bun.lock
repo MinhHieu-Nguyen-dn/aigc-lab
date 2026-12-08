@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "image-model-lab",
+      "name": "aigc-lab",
       "dependencies": {
         "sharp": "^0.35.5",
       },

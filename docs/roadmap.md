@@ -78,4 +78,4 @@ Each provider is one folder implementing `ImageProvider`, one mock for tests and
 
 ## Non-goals
 
-Multi-user accounts and prompt libraries stay out of scope. Video generation shipped as the Video Lab (Model Studio video models: Wan 3.0, HappyWan, PixVerse V6, Vidu) with async submit-and-poll jobs, a compare view and a leaderboard. The Bun app remains a single-user local app bound to loopback. The Cloudflare Workers port in `worker/` is a hosted deployment behind one shared password (no user accounts); see "Deploy to Cloudflare" in the [README](../README.md#deploy-to-cloudflare).
+Multi-user accounts and prompt libraries stay out of scope. Video generation shipped as the Video Lab (Model Studio video models: Wan 3.0, HappyWan, PixVerse V6, Vidu) with async submit-and-poll jobs, a compare view and a leaderboard. The Bun app remains a single-user local app bound to loopback. The Cloudflare Workers port in `worker/` is a hosted deployment behind one shared password (no user accounts); see the [deployment guide](cloudflare-deployment.md).

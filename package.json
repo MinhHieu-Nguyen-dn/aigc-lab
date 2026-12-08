@@ -1,21 +1,22 @@
 {
-  "name": "image-model-lab",
+  "name": "aigc-lab",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local studio for comparing image-generation models side by side",
+  "description": "Compare image and video generation models side by side",
   "license": "MIT",
   "author": "MinhHieu-Nguyen-dn",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/MinhHieu-Nguyen-dn/image-model-lab.git"
+    "url": "git+https://github.com/MinhHieu-Nguyen-dn/aigc-lab.git"
   },
-  "homepage": "https://github.com/MinhHieu-Nguyen-dn/image-model-lab#readme",
+  "homepage": "https://github.com/MinhHieu-Nguyen-dn/aigc-lab#readme",
   "bugs": {
-    "url": "https://github.com/MinhHieu-Nguyen-dn/image-model-lab/issues"
+    "url": "https://github.com/MinhHieu-Nguyen-dn/aigc-lab/issues"
   },
   "keywords": [
     "image-generation",
+    "video-generation",
     "qwen",
     "model-studio",
     "bun",
