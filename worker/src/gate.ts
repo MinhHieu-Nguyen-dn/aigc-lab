@@ -4,50 +4,10 @@
  * form and /__logout. API/data paths get 401 JSON; everything else gets the login page.
  */
 import { errorResponse } from "./lib/http.ts";
+import { gatePage, safeNext } from "./gate-page.ts";
 
 const COOKIE = "aigc_auth";
 const MAX_AGE = 86400;
-
-const GATE_HTML = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Image Model Lab — Access</title>
-<style>
-:root { --bg:#0a0c11; --accent:#4f8cff; --text:#e9ecf3; --muted:#8b9bb4; --border:rgba(255,255,255,0.08); }
-* { margin:0; padding:0; box-sizing:border-box; }
-body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
-  min-height:100vh; display:flex; align-items:center; justify-content:center; -webkit-font-smoothing:antialiased; }
-.gate-card { background:linear-gradient(180deg,rgba(79,140,255,0.05) 0%,rgba(255,255,255,0.02) 100%);
-  border:1px solid var(--border); border-radius:14px; padding:48px 40px; width:100%; max-width:400px; text-align:center; }
-.gate-title { font-size:22px; font-weight:700; letter-spacing:-0.02em; margin-bottom:6px; }
-.gate-subtitle { font-size:14px; color:var(--muted); margin-bottom:32px; }
-.gate-form { display:flex; flex-direction:column; gap:12px; }
-.gate-input { width:100%; padding:14px 16px; background:rgba(255,255,255,0.04); border:1px solid var(--border);
-  border-radius:10px; color:var(--text); font-size:15px; outline:none; }
-.gate-input:focus { border-color:var(--accent); }
-.gate-btn { width:100%; padding:14px 16px; background:var(--accent); color:#fff; border:none; border-radius:10px;
-  font-size:15px; font-weight:600; cursor:pointer; }
-.gate-btn:hover { opacity:0.9; }
-.gate-error { color:#ff5d5d; font-size:13px; margin-top:4px; min-height:18px; }
-.gate-footer { margin-top:24px; font-size:12px; color:var(--muted); opacity:0.6; }
-</style>
-</head>
-<body>
-<div class="gate-card">
-  <div class="gate-title">Image Model Lab</div>
-  <div class="gate-subtitle">Enter password to access the studio</div>
-  <form class="gate-form" method="POST" action="/__auth">
-    <input type="hidden" name="next" value="__NEXT__">
-    <input class="gate-input" type="password" name="password" placeholder="Password" autofocus required>
-    <button class="gate-btn" type="submit">Enter</button>
-    <div class="gate-error">__ERROR__</div>
-  </form>
-  <div class="gate-footer">Restricted access · Authorized personnel only</div>
-</div>
-</body>
-</html>`;
 
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -65,17 +25,6 @@ function getCookie(req: Request, name: string): string | null {
   const header = req.headers.get("cookie") || "";
   const match = header.match(new RegExp("(?:^|;\\s*)" + name + "=([^;]*)"));
   return match ? match[1]! : null;
-}
-
-/** Only same-site absolute paths are honored as post-login redirects. */
-function safeNext(value: unknown): string {
-  const s = typeof value === "string" ? value : "";
-  return s.startsWith("/") && !s.startsWith("//") ? s : "/";
-}
-
-function gatePage(error: string, next: string): Response {
-  const html = GATE_HTML.replace("__ERROR__", error).replace("__NEXT__", next.replace(/"/g, "&quot;"));
-  return new Response(html, { status: 403, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
 /** Paths whose unauthenticated answer is JSON (the SPA and canvas fetch them). */
