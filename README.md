@@ -150,15 +150,28 @@ of breaking.
 - **Run driving.** No long-lived background pollers: the browser drives one model per
   `POST /api/runs/:rid/step` while a task is open (`/api/capabilities` → `runDriver: "client"`),
   and a **1-minute cron** plus poll-on-read advance runs when the tab is closed. Video task
-  status therefore updates at up to ~1-minute granularity without an open tab.
+  status therefore updates at up to ~1-minute granularity without an open tab. Each result
+  is leased with an owner token (release/commit are compare-and-set), the cron visits
+  least-recently-touched runs first under a shared external-subrequest budget, and a result
+  whose executor died mid-call is recovered as an explicit "interrupted" error — never
+  silently resubmitted, so a cut-off invocation cannot cause a duplicate paid call.
 - **No server-side image resizing** (sharp does not run on Workers). Reference images must
   already fit Model Studio's input limits (≤ 7 MB, ≤ 8000 px per side, ≤ 10:1 aspect);
   oversized uploads are refused with an actionable message.
 - **Free-plan budgets:** 10 ms CPU per request (I/O wait is free), 50 external + 1000
   Cloudflare-internal subrequests per invocation, 100 MB request bodies, 128 MB memory.
-  Video references close to the 100 MB upload cap can fail during multipart parsing; large
-  downloads stream into R2 with a known length or a multipart fallback.
+  The **History ZIP is built in the browser** (`/api/capabilities` → `historyZip: "client"`):
+  the page fetches the filtered images and zips them locally; the Bun app keeps its server
+  ZIP. **Reference uploads stream**: the UI posts the raw file body (`refUpload: "raw"`),
+  which goes straight into R2 with a known length while the first chunks validate the magic
+  bytes — a 100 MB video ref no longer double-buffers in the isolate (multipart stays
+  available for compat). Reference data URIs use native base64. Large downloads stream into
+  R2 with a known length or a multipart fallback. JSON bodies are capped at 2 MB.
 - Translation jobs use the same step + cron pattern; Aidge inputs must be public URLs.
+- **Access gate.** Sessions are HMAC tokens with a server-side **7-day expiry** (rotating
+  `ACCESS_PASSWORD` revokes every session). Failed logins are throttled per IP in D1:
+  **10 failures in 15 minutes lock the IP out for 15 minutes**, with the same response as a
+  wrong password. Post-login redirects are restricted to same-origin paths.
 
 ## Roadmap
 
