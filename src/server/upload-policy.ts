@@ -1,11 +1,11 @@
 /**
  * DashScope temporary-upload policy (pure): `getPolicy` request and validation, shared by the
  * Bun uploader and the Cloudflare Worker uploader. The key only ever goes to the saved
- * endpoint's own origin or Alibaba Cloud's public upload host.
+ * endpoint's own origin or, for intl/Singapore endpoints, Alibaba Cloud's public intl upload host.
  */
 import { isRecord } from "./http-utils.ts";
 
-/** Public DashScope workspace host, used when an Alibaba Cloud endpoint's own host has no upload API. */
+/** Public intl (Singapore) DashScope host, used when an intl endpoint's own host has no upload API. */
 export const DEFAULT_UPLOAD_ORIGIN = "https://dashscope-intl.aliyuncs.com";
 const POLICY_TIMEOUT_MS = 30_000;
 
@@ -21,12 +21,29 @@ export interface UploadPolicy {
 
 const POLICY_FIELDS = ["policy", "signature", "upload_dir", "upload_host", "oss_access_key_id", "x_oss_object_acl", "x_oss_forbid_overwrite"] as const;
 
-/** Origins to ask for a policy, in order. The key only goes to the endpoint's own origin or Alibaba Cloud's. */
+const isAlibabaHost = (hostname: string): boolean => hostname.endsWith(".aliyuncs.com");
+
+/** `dashscope-intl` itself, or an Alibaba Cloud host with an `ap-southeast-1` (Singapore) label. */
+const isIntlHost = (hostname: string): boolean =>
+  hostname === new URL(DEFAULT_UPLOAD_ORIGIN).hostname || (isAlibabaHost(hostname) && hostname.split(".").includes("ap-southeast-1"));
+
+/**
+ * Origins to ask for a policy, in order. A policy (and the oss:// file it yields) is bound to a
+ * region, so only intl/Singapore endpoints may fall back to the intl host.
+ */
 export function policyOrigins(endpoint: string): string[] {
   const url = new URL(endpoint);
   const origins = [url.origin];
-  if (url.hostname.endsWith(".aliyuncs.com") && url.origin !== DEFAULT_UPLOAD_ORIGIN) origins.push(DEFAULT_UPLOAD_ORIGIN);
+  if (isIntlHost(url.hostname) && url.origin !== DEFAULT_UPLOAD_ORIGIN) origins.push(DEFAULT_UPLOAD_ORIGIN);
   return origins;
+}
+
+/** Explains a missing fallback for Alibaba Cloud endpoints outside the intl/Singapore region. */
+function regionHint(endpoint: string): string {
+  const { hostname } = new URL(endpoint);
+  if (!isAlibabaHost(hostname) || isIntlHost(hostname)) return "";
+  return `. ${hostname} is not an intl/Singapore (ap-southeast-1) endpoint, so ${DEFAULT_UPLOAD_ORIGIN} was not tried: ` +
+    "files uploaded there cannot be read from another region. Check the saved endpoint.";
 }
 
 function parsePolicy(data: unknown): UploadPolicy | null {
@@ -69,6 +86,6 @@ export async function fetchPolicy(endpoint: string, apiKey: string, apiModel: st
       lastError = (err as Error).message;
     }
   }
-  throw new Error(`Temporary upload policy request failed: ${lastError}`);
+  throw new Error(`Temporary upload policy request failed: ${lastError}${regionHint(endpoint)}`);
 }
 
