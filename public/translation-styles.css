@@ -45,6 +45,9 @@ input[type="url"] {
 .tl-banner-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; color: var(--warn); }
 
 /* ---------- form controls ---------- */
+.tl-upload { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.tl-upload .btn { display: inline-flex; align-items: center; gap: 8px; }
+.tl-upload .field-note { overflow-wrap: anywhere; }
 .tl-preview {
   position: relative; display: grid; place-items: center; min-height: 150px; border-radius: var(--radius);
   border: 1px dashed var(--border); background:

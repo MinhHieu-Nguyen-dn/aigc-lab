@@ -17,6 +17,7 @@ import { registerAuthRoutes } from "./routes/model-studio-auth-routes.ts";
 import { registerProjectTaskRoutes } from "./routes/project-task-routes.ts";
 import { registerRefRoutes } from "./routes/ref-routes.ts";
 import { registerAidgeTranslationRoutes } from "./routes/aidge-translation-routes.ts";
+import { registerTranslationUploadRoutes, TRANSLATION_UPLOAD_PREFIX } from "./routes/translation-upload-routes.ts";
 import { serveImagesFile, servePublic } from "./static-files.ts";
 import { DEFAULT_POLL_INTERVAL_MS, recoverTranslationJobs, stopTranslationPolling } from "./translation-task-poller.ts";
 import { DEFAULT_VIDEO_POLL_INTERVAL_MS, resumeVideoPolling, stopVideoPolling } from "./video-task-poller.ts";
@@ -65,6 +66,7 @@ export function buildRouter(): Router {
   registerCatalogCompileRunRoutes(router);
   registerImageRatingHistoryRoutes(router);
   registerAidgeTranslationRoutes(router);
+  registerTranslationUploadRoutes(router);
   registerLeaderboardRoutes(router);
   registerCapabilitiesRoutes(router);
   return router;
@@ -85,12 +87,14 @@ export function startApp(opts: AppOptions): RunningApp {
     hostname: "127.0.0.1",
     port: opts.port,
     idleTimeout: 60,
-    // Largest legitimate body is a 100MB video reference upload plus multipart overhead.
-    maxRequestBodySize: 128 * 1024 * 1024,
+    // Largest legitimate body is a 200MB video translation upload plus multipart overhead.
+    maxRequestBodySize: 210 * 1024 * 1024,
     async fetch(req) {
       const rejected = rejectForeignRequest(req, server.port ?? opts.port);
       if (rejected) return withFramingProtection(rejected);
       const { pathname } = new URL(req.url);
+      // Sending a large file on to R2 can leave the browser connection quiet for longer than idleTimeout.
+      if (pathname.startsWith(TRANSLATION_UPLOAD_PREFIX)) server.timeout(req, 0);
       let res: Response;
       if (pathname.startsWith("/api/")) res = (await router.handle(req, pathname, ctx)) ?? errorResponse(404, "Not found");
       else if (pathname === "/canvas" || pathname.startsWith("/canvas/")) res = await canvas(req, pathname, ctx);

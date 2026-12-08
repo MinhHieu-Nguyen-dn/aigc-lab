@@ -9,6 +9,7 @@ import { api } from './api-client.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { languageSelect, isHttpUrl, switchField } from './aidge-shared-widgets.js';
 import { createTranslationModelPicker } from './translation-model-picker.js';
+import { createTranslationFileUploadField } from './translation-file-upload-field.js';
 
 const PRICE_PER_IMAGE = 0.013;
 const MAX_SIDE = 4000;
@@ -51,6 +52,7 @@ export function createImageTranslationComposeForm({ languages, onSubmitted }) {
   const submitBtn = button('Translate image', null, { variant: 'primary tl-submit', type: 'submit' });
   let busy = false;
   let previewToken = 0;
+  const upload = createTranslationFileUploadField({ kind: 'image', urlInput, onBusyChange: () => validate(), onUploaded: () => { loadPreview(); validate(); } });
 
   function swap() {
     const s = source.select.value;
@@ -71,13 +73,13 @@ export function createImageTranslationComposeForm({ languages, onSubmitted }) {
     const t = target.select.value;
     swapBtn.disabled = s === 'auto' || !t;
     let problem = '';
-    if (!url) problem = 'Paste a public image URL to start.';
+    if (!url) problem = upload ? 'Paste a public image URL or upload a file to start.' : 'Paste a public image URL to start.';
     else if (!isHttpUrl(url)) problem = 'The URL must start with http:// or https://.';
     else if (!t) problem = 'Choose a target language.';
     else if (s === t) problem = 'Source and target languages must differ.';
     message.textContent = problem;
     message.classList.toggle('error', Boolean(problem) && Boolean(url));
-    submitBtn.disabled = busy || Boolean(problem);
+    submitBtn.disabled = busy || Boolean(upload?.isUploading()) || Boolean(problem);
   }
 
   function loadPreview() {
@@ -142,7 +144,8 @@ export function createImageTranslationComposeForm({ languages, onSubmitted }) {
       h('label', { class: 'field-label', for: 'tl-image-url' }, 'Image URL'),
       urlInput,
       h('p', { class: 'field-note', id: 'tl-image-url-note' },
-        'Aidge downloads this URL, so it must be publicly reachable. PNG, JPG, JPEG, BMP or WEBP, up to 4000px per side and 10 MB.')),
+        'Aidge downloads this URL, so it must be publicly reachable. PNG, JPG, JPEG, BMP or WEBP, up to 4000px per side and 10 MB.'),
+      upload?.element),
     preview,
     h('div', { class: 'tl-lang-row' }, source.field, swapBtn, target.field),
     h('fieldset', { class: 'tl-options' },

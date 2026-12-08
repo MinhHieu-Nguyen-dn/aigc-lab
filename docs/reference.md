@@ -24,7 +24,7 @@ Details behind the [README](../README.md).
   - **Video Translation** (Aidge VideoTranslation): asynchronous.
   - For both, the server polls for the result and resumes polling after a restart ([src/server/translation-task-poller.ts](../src/server/translation-task-poller.ts)).
   - `POST /api/translations/image` and `/api/translations/video` accept an optional `model` key naming a translation model of that kind; without it, the first one is used ([src/server/translation-job-service.ts](../src/server/translation-job-service.ts)).
-  - Results are downloaded to `images/translations/<jobId>/` (served under `/files/translations/…`), so they outlive Aidge's expiring links. Inputs must be **public URLs**: Aidge downloads them itself and cannot reach `localhost`.
+  - Results are downloaded to `images/translations/<jobId>/` (served under `/files/translations/…`), so they outlive Aidge's expiring links. Inputs must be **public URLs**: Aidge downloads them itself and cannot reach `localhost`. For a file on your computer, set up [translation file upload](#translation-file-upload).
 - **Ad canvas** (sidebar **Tools** → **Ad canvas**, `/canvas/`): a node canvas that turns a product brief into a finished video ad (concept → assets → storyboard → shots → edit → final cut).
   - It calls Model Studio through the server proxy `/canvas/proxy/*` with the credentials saved in **Global settings**; the browser never holds the key. Only the chat, AIGC, task, model-list and upload paths are forwarded.
   - Settings pick a preset; the default **Product ads** reproduces a recorded run, and the other recorded runs are selectable presets.
@@ -47,7 +47,7 @@ Default image catalog: Qwen Image 3.0, 3.0 Pro, 2.1 Pro and 2.1 Turbo. Edit it i
 | `AIDGE_API_KEY` | none | Aidge key used when none is saved (see [Credentials](#credentials)) |
 | `AIDGE_ENDPOINT` | `https://aidge.ap-southeast-1.aliyuncs.com` | Aidge endpoint used when none is saved |
 
-Data layout: `images/studio.db` (SQLite), `images/credentials.json` and `images/aidge-credentials.json` (both mode `0600`), `images/projects/<project>/tasks/<task>/…` (reference and generated images), `images/translations/<jobId>/…` (translated images and videos).
+Data layout: `images/studio.db` (SQLite), `images/credentials.json` and `images/aidge-credentials.json` (both mode `0600`), `images/r2-credentials.json` (only for [translation file upload](#translation-file-upload)), `images/projects/<project>/tasks/<task>/…` (reference and generated images), `images/translations/<jobId>/…` (translated images and videos).
 
 ## Credentials
 
@@ -57,6 +57,35 @@ Data layout: `images/studio.db` (SQLite), `images/credentials.json` and `images/
 - Aidge: `images/aidge-credentials.json`. Without a saved key, `AIDGE_API_KEY` is used, but only when the effective endpoint has the same origin as `AIDGE_ENDPOINT` (or the default endpoint), so the env key is never sent to a different host. Without a saved endpoint, `AIDGE_ENDPOINT` is used, else `https://aidge.ap-southeast-1.aliyuncs.com` ([src/server/aidge-auth-store.ts](../src/server/aidge-auth-store.ts)).
 
 **Cloudflare Worker.** Credentials come only from the Worker secrets `MODEL_STUDIO_ENDPOINT`, `MODEL_STUDIO_API_KEY`, `AIDGE_ENDPOINT`, `AIDGE_API_KEY` and `AIDGE_AUTH_MODE` ([worker/src/context.ts](../worker/src/context.ts)). The Credentials tab is read-only there and saving is refused ([worker/src/routes/credentials.ts](../worker/src/routes/credentials.ts)). Change a value with `npx wrangler secret put <NAME>` from `worker/`, or run `node worker/scripts/set-secrets.mjs [imagesDir]`, which copies the local app's global Model Studio and Aidge values into those secrets without printing them.
+
+## Translation file upload
+
+Optional, local Bun app only. Both translation forms always take a URL. With your own Cloudflare R2 bucket set up, they also offer **Upload a file…**: the server stores the file in the private bucket under a random name in `assets/translation-inputs/`, signs a download link that works for 72 hours, and puts it in the URL field. Submitting is then the same as with a pasted URL.
+
+Setup:
+
+1. Create an R2 bucket and leave public access off.
+2. Add an object lifecycle rule that deletes objects with the prefix `assets/` after 3 days. The app never deletes uploads itself.
+3. Create an R2 API token with **Object Read & Write**, limited to that bucket.
+4. Create `r2-credentials.json` in `IMAGES_DIR` (`images/` by default), then reload the page:
+
+```json
+{
+  "endpoint": "https://<account-id>.r2.cloudflarestorage.com",
+  "bucket": "<bucket name>",
+  "accessKeyId": "<access key id>",
+  "secretAccessKey": "<secret access key>"
+}
+```
+
+The app sets the file to mode `0600` the first time it uses it.
+
+- Limits: PNG, JPEG, BMP or WEBP images up to 10 MB and 4000 px per side; MP4 or MOV videos up to 200 MB. Aidge's 3-minute video limit is not checked before upload.
+- Uploading is refused while `AWS_SESSION_TOKEN` or `S3_SESSION_TOKEN` is set where the server was started, because Bun would copy that token into the link.
+- Anyone who has the link can download the file until the link expires. The link contains the access key ID (not the secret), is sent to Aidge, is saved with the job in `studio.db` and appears in its **API request** block.
+- After 72 hours the job's original image or video no longer loads. Translated results are saved locally and stay.
+- Aidge has accepted such a link for both image and video translation. The video test covered speech translation of one 15-second MP4.
+- API: `POST /api/translation-uploads/image` or `/video` (multipart `file`) returns `{ url, expiresAt }`; `GET /api/capabilities` reports `translationUpload` ([src/server/routes/translation-upload-routes.ts](../src/server/routes/translation-upload-routes.ts), [src/server/r2-media-storage.ts](../src/server/r2-media-storage.ts)).
 
 ## Endpoints and mocks
 
