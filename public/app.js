@@ -1,5 +1,5 @@
 /**
- * Image Model Lab frontend entry point: wires the sidebar, main-area router and
+ * AIGC Lab frontend entry point: wires the sidebar, main-area router and
  * global drag/drop guards, then loads the catalog + projects and opens the view named by the URL
  * (path-based routes, see url-routes.js), falling back to the last remembered view.
  */

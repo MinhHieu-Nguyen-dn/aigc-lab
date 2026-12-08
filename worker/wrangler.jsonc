@@ -1,5 +1,5 @@
 {
-  // Image Model Lab on Cloudflare Workers (Free plan). Deploy from this directory:
+  // AIGC Lab on Cloudflare Workers (Free plan). Deploy from this directory:
   //   wrangler d1 migrations apply aigc-lab-db --remote && wrangler deploy
   "name": "aigc-lab",
   "main": "src/index.ts",
