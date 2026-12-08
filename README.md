@@ -11,7 +11,7 @@ Run the same input on several image or video models and compare the results, wit
 - **Image and Video Lab:** one task, many models, with `@` references in the prompt. Video mode (text, image, keyframes or reference to video) follows from the inputs.
 - **Compare:** stats table, side-by-side focus, blind mode, like/dislike and a leaderboard.
 - **Model registry:** add, edit and set default models in the UI.
-- **Translation:** image and video translation through Aidge.
+- **Translation:** image and video translation through Aidge, from a public URL or, locally, an [uploaded file](docs/reference.md#translation-file-upload) (needs your own Cloudflare R2 bucket).
 - **Ad canvas:** from a product brief to a video ad on a node canvas.
 - **History:** every image across projects, with filters, ratings and ZIP export.
 

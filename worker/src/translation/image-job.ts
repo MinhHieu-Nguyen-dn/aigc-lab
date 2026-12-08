@@ -1,8 +1,9 @@
 /**
- * Worker port of src/server/translation-image-runner.ts: one synchronous ImageTranslationPro
- * call inside a step/cron invocation, then each translated image copied into R2 under
+ * Worker image translation: one synchronous ImageTranslationPro call inside a step/cron
+ * invocation, then each translated image copied into R2 under
  * assets/translations/<jobId>/<lang>-<n>.<ext>. A failed download still completes the job:
  * the remote URL is kept and the local `url` is null with a note.
+ * The Bun app instead runs an async task (src/server/translation-task-poller.ts).
  */
 import { describeFailure, sendAidgeRequest } from "../../../src/server/aidge-client.ts";
 import { buildAidgeRequest } from "../../../src/server/aidge-request-builder.ts";

@@ -1,5 +1,5 @@
 /**
- * Worker port of src/server/translation-video-poller.ts: submit VideoTranslation (returns a
+ * Worker port of the video path of src/server/translation-task-poller.ts: submit VideoTranslation (returns a
  * TaskId), then one QueryAsyncTaskResult per step/cron tick — the Free plan has no timers, so
  * client steps, cron and poll-on-read replace the polling loop. Transient failures (network,
  * 429, 5xx, missing key) leave the job running for a later attempt; a job still unfinished

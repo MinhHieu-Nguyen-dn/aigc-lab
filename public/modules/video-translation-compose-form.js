@@ -9,6 +9,7 @@ import { api } from './api-client.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { languageSelect, isHttpUrl, switchField, formatUsd } from './aidge-shared-widgets.js';
 import { createTranslationModelPicker } from './translation-model-picker.js';
+import { createTranslationFileUploadField } from './translation-file-upload-field.js';
 
 const PRICE = { speech: 0.015, visual: 0.024, both: 0.039 };
 const MAX_SECONDS = 180;
@@ -57,6 +58,7 @@ export function createVideoTranslationComposeForm({ languages, onSubmitted }) {
   let duration = null;
   let busy = false;
   let debounce = null;
+  const upload = createTranslationFileUploadField({ kind: 'video', urlInput, onBusyChange: () => validate(), onUploaded: () => { loadPreview(); validate(); } });
 
   const has = (cap) => draft.capabilities.includes(cap);
   const targetOptional = () => has('visual') && !has('speech') && draft.eraseOnly;
@@ -85,14 +87,14 @@ export function createVideoTranslationComposeForm({ languages, onSubmitted }) {
     priceHint.replaceChildren(h('strong', {}, `$${rate}`), ' per second',
       duration ? ` · ≈ ${formatUsd(rate * duration, 2)} for ${Math.round(duration)} s` : '');
     let problem = '';
-    if (!url) problem = 'Paste a public video URL to start.';
+    if (!url) problem = upload ? 'Paste a public video URL or upload a file to start.' : 'Paste a public video URL to start.';
     else if (!isHttpUrl(url)) problem = 'The URL must start with http:// or https://.';
     else if (!draft.sourceLanguage) problem = 'Choose a source language.';
     else if (!targetOptional() && !draft.targetLanguage) problem = 'Choose a target language.';
     else if (!targetOptional() && draft.sourceLanguage === draft.targetLanguage) problem = 'Source and target languages must differ.';
     message.textContent = problem;
     message.classList.toggle('error', Boolean(problem) && Boolean(url));
-    submitBtn.disabled = busy || Boolean(problem);
+    submitBtn.disabled = busy || Boolean(upload?.isUploading()) || Boolean(problem);
   }
 
   function loadPreview() {
@@ -165,7 +167,8 @@ export function createVideoTranslationComposeForm({ languages, onSubmitted }) {
     h('h2', { id: 'tl-video-compose-title', class: 'tl-panel-title' }, 'Compose'),
     modelPicker.field,
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'tl-video-url' }, 'Video URL'), urlInput,
-      h('p', { class: 'field-note', id: 'tl-video-url-note' }, 'Aidge downloads this URL, so it must be publicly reachable. MP4 or MOV, up to 200 MB and 3 minutes; processing takes about as long as the video.')),
+      h('p', { class: 'field-note', id: 'tl-video-url-note' }, 'Aidge downloads this URL, so it must be publicly reachable. MP4 or MOV, up to 200 MB and 3 minutes; processing takes about as long as the video.'),
+      upload?.element),
     preview, caps,
     h('div', { class: 'tl-lang-row tl-lang-row-plain' }, source.field, target.field),
     speechBox, visualBox,

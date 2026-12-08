@@ -45,11 +45,12 @@ describe("image translation", () => {
     expect(res.data.request.url).toBe(`${h.aidge.url}/?Format=JSON`);
     expect(res.data.request.params).toEqual({
       SourceLanguage: "zh", TargetLanguage: "en", ImageUrl: "https://example.com/product.jpg",
-      IncludingProductArea: "true", UseImageEditor: "true", Glossary: "杯子:mug",
+      IncludingProductArea: "true", UseImageEditor: "true", Glossary: "杯子:mug", Async: "true",
     });
 
     const job = await waitForTranslation(h, res.data.id);
     expect(job.status).toBe("done");
+    expect(job.upstreamTaskId).toBeString();
     expect(job.estimatedCostUsd).toBe(0.013);
     expect(job.requestId).toBeString();
     expect(job.result.sourceUrl).toBe("https://example.com/product.jpg");
@@ -62,7 +63,12 @@ describe("image translation", () => {
     const file = await fetch(h.app.url + image.url);
     expect(file.status).toBe(200);
     expect(file.headers.get("content-type")).toContain("image/png");
-    expect(h.aidge.requests.map((r) => [r.action, r.params.IncludingProductArea])).toEqual([["ImageTranslationPro", "true"]]);
+    // One submit, then queries: queued, in progress, completed.
+    expect(h.aidge.requests.map((r) => r.action)).toEqual([
+      "ImageTranslationPro", "QueryAsyncTaskResult", "QueryAsyncTaskResult", "QueryAsyncTaskResult",
+    ]);
+    expect(h.aidge.requests[0]!.params.IncludingProductArea).toBe("true");
+    expect(h.aidge.requests[1]!.params.TaskId).toBe(job.upstreamTaskId);
   });
 
   test("upstream error -> job error with the Aidge code and a public-URL hint for localhost inputs", async () => {
@@ -118,11 +124,30 @@ describe("image translation", () => {
     expect((await fetch(`${h.app.url}/files/translations/..%2Faidge-credentials.json`)).status).toBe(404);
   });
 
-  test("restart marks an interrupted image job as error", async () => {
+  test("a task Aidge accepts and then fails -> job error with its code", async () => {
+    const res = await h.api("POST", "/api/translations/image", body({ imageUrl: "https://example.com/unreachable.png" }));
+    const job = await waitForTranslation(h, res.data.id);
+    expect(job.status).toBe("error");
+    expect(job.error).toEqual({ code: "ImageDownloadFailed", message: "Failed to download the image" });
+    expect(job.upstreamTaskId).toBeString();
+  });
+
+  test("restart resumes polling an image job that already has a task id", async () => {
+    h.aidge.state.inProgressPolls = 1_000_000;
+    const res = await h.api("POST", "/api/translations/image", body());
+    while (!(await h.api("GET", `/api/translations/${res.data.id}`)).data.upstreamTaskId) await Bun.sleep(10);
+    await h.restart();
+    h.aidge.state.inProgressPolls = 0;
+    const job = await waitForTranslation(h, res.data.id);
+    expect(job.status).toBe("done");
+    expect(job.result.images[0].url).toBe(`/files/translations/${job.id}/en-0.png`);
+  });
+
+  test("restart marks an image job that never got a task id as interrupted", async () => {
     const res = await h.api("POST", "/api/translations/image", body());
     await waitForTranslation(h, res.data.id);
-    // Simulate a crash mid-call: the row was left "running" by a process that is gone.
-    h.app.ctx.db.query("UPDATE translation_jobs SET status = 'running', result = NULL WHERE id = ?").run(res.data.id);
+    // Simulate a crash during the submit call: the row was left "running" by a process that is gone.
+    h.app.ctx.db.query("UPDATE translation_jobs SET status = 'running', result = NULL, upstream_task_id = NULL WHERE id = ?").run(res.data.id);
     await h.restart();
     const job = (await h.api("GET", `/api/translations/${res.data.id}`)).data;
     expect(job.status).toBe("error");

@@ -11,7 +11,9 @@
  *  - key accepted via `x-acs-bearer-token` (+ `?SignatureType=BEARERTOKEN`) or `Authorization: Bearer`;
  *    `authModes` restricts which mode is accepted. Wrong/missing key -> 401 InvalidApiKey.
  *  - ImageTranslationPro: ImageUrl containing "fail" -> 400 ImageDownloadFailed; containing "nodownload" ->
- *    result file URL answers 404; otherwise a PNG served by this mock, with text areas.
+ *    result file URL answers 404; otherwise a PNG served by this mock, with text areas. With `Async=true` it
+ *    returns only a TaskId; the query then answers like the live service: QUEUED/IN_PROGRESS, then COMPLETED with
+ *    `Result` as a JSON string with camelCase keys. ImageUrl containing "unreachable" -> the task ends FAILED.
  *  - VideoTranslation: returns a TaskId. QueryAsyncTaskResult: IN_PROGRESS for the first `inProgressPolls`
  *    queries, then COMPLETED (Result is a JSON string with mock-served mp4/mp3 URLs), or "failed" when the
  *    VideoUrl contains "fail". Unknown TaskId -> 400 InvalidParameter "task not found".
@@ -43,6 +45,7 @@ export const MOCK_MP4 = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x6
 export const MOCK_MP3 = new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, 0xff, 0xfb, 0x90, 0x64]);
 
 interface MockTask { videoUrl: string; capabilities: string; queries: number }
+interface MockImageTask { params: Record<string, string>; queries: number }
 
 const envelope = (status: number, code: string, message: string, data?: unknown) =>
   Response.json({ RequestId: crypto.randomUUID(), Code: code, Message: message, Success: status < 400, ...(data !== undefined ? { Data: data } : {}) }, { status });
@@ -50,6 +53,7 @@ const envelope = (status: number, code: string, message: string, data?: unknown)
 export function startMockAidge(opts: MockAidgeOptions = {}) {
   const requests: MockAidgeRequest[] = [];
   const tasks = new Map<string, MockTask>();
+  const imageTasks = new Map<string, MockImageTask>();
   const state = { queryErrors: 0, inProgressPolls: opts.inProgressPolls ?? 2 };
   const authModes = opts.authModes ?? ["acs-bearer", "authorization-bearer"];
   let base = "";
@@ -63,24 +67,52 @@ export function startMockAidge(opts: MockAidgeOptions = {}) {
   function imageTranslation(p: Record<string, string>): Response {
     if (!p.ImageUrl || !p.SourceLanguage || !p.TargetLanguage) return envelope(400, "MissingParameter", "ImageUrl, SourceLanguage and TargetLanguage are required");
     if (p.ImageUrl.includes("fail")) return envelope(400, "ImageDownloadFailed", "Failed to download the image");
+    if (p.Async === "true") {
+      const taskId = crypto.randomUUID();
+      imageTasks.set(taskId, { params: p, queries: 0 });
+      return envelope(200, "success", "Success", { TaskId: taskId });
+    }
+    return envelope(200, "Success", "success", imageOutput(p));
+  }
+
+  function imageOutput(p: Record<string, string>) {
     const fileUrl = p.ImageUrl.includes("nodownload") ? `${base}/files/missing.png` : `${base}/files/result-0.png?Expires=1&Signature=mock`;
     const resultList = [{ Language: p.TargetLanguage, FileUrl: fileUrl }];
     const texts = [{ Value: "源文本", Language: p.SourceLanguage, Valid: true }, { Value: "Translated text", Language: p.TargetLanguage, Valid: true }];
-    return envelope(200, "Success", "success", {
+    return {
       UsageMap: { ProcessedImageCount: 1 },
       ResultList: resultList,
       GenFiles: [{ SrcImage: p.ImageUrl, EditInfo: { RepairedUrl: `${base}/files/result-0.png`, TextAreas: [{ Content: "源文本", Texts: texts }] }, ResultList: resultList }],
-    });
+    };
   }
 
+  /** The live async result: a JSON string inside `Data.Result`, keys starting in lower case. */
+  function queryImageTask(task: MockImageTask): Response {
+    task.queries++;
+    if (task.queries <= state.inProgressPolls) return envelope(200, "success", "Success", { Status: task.queries === 1 ? "QUEUED" : "IN_PROGRESS" });
+    // Failure shape as documented; not yet observed on the live service.
+    if (task.params.ImageUrl!.includes("unreachable")) {
+      return envelope(200, "success", "Success", { Status: "FAILED", ErrorCode: "ImageDownloadFailed", ErrorMessage: "Failed to download the image" });
+    }
+    const { UsageMap, ...output } = imageOutput(task.params);
+    const result = JSON.stringify(output, (_key, value) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k.charAt(0).toLowerCase() + k.slice(1), v]))
+        : value);
+    return envelope(200, "success", "Success", { Status: "COMPLETED", Result: result, UsageMap });
+  }
+
+  /** True (and one error used up) while `state.queryErrors` asks for transient failures. */
+  const takeQueryError = (): boolean => state.queryErrors > 0 && state.queryErrors-- > 0;
+
   function queryTask(p: Record<string, string>): Response {
+    const unavailable = () => envelope(503, "DownstreamUnavailable", "Service temporarily unavailable");
+    const imageTask = p.TaskId ? imageTasks.get(p.TaskId) : undefined;
+    if (imageTask) return takeQueryError() ? unavailable() : queryImageTask(imageTask);
     const task = p.TaskId ? tasks.get(p.TaskId) : undefined;
     // Mirrors the live gateway: an unknown TaskId is HTTP 200 with Success:false.
     if (!task) return Response.json({ RequestId: crypto.randomUUID(), Code: "InvalidParameter", Message: "Invalid request parameter: invalid taskId", Success: false });
-    if (state.queryErrors > 0) {
-      state.queryErrors--;
-      return envelope(503, "DownstreamUnavailable", "Service temporarily unavailable");
-    }
+    if (takeQueryError()) return unavailable();
     task.queries++;
     const usage = { SpeechTranslationSeconds: task.capabilities.includes("speech") ? 12.5 : 0, VisualTranslationSeconds: task.capabilities.includes("visual") ? 12.5 : 0 };
     if (task.queries <= state.inProgressPolls) return envelope(200, "Success", "success", { Status: task.queries === 1 ? "QUEUED" : "IN_PROGRESS" });

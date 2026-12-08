@@ -11,7 +11,7 @@ Chạy cùng một đầu vào trên nhiều model tạo ảnh hoặc video rồ
 - **Image và Video Lab:** một task, nhiều model, dùng `@` để tham chiếu trong prompt. Chế độ video (text, ảnh, keyframe hoặc tham chiếu thành video) được chọn theo đầu vào.
 - **So sánh:** bảng thống kê, xem cạnh nhau, blind mode, like/dislike và leaderboard.
 - **Model registry:** thêm, sửa và đặt model mặc định ngay trên giao diện.
-- **Dịch:** dịch ảnh và video qua Aidge.
+- **Dịch:** dịch ảnh và video qua Aidge, từ URL công khai hoặc, khi chạy local, từ [file tải lên](docs/reference.md#translation-file-upload) (cần bucket Cloudflare R2 của bạn).
 - **Ad canvas:** biến brief sản phẩm thành video quảng cáo trên node canvas.
 - **History:** toàn bộ ảnh của mọi project, có bộ lọc, đánh giá và tải ZIP.
 

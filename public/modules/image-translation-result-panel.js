@@ -34,7 +34,7 @@ function metrics(job) {
 function runningSkeleton(job) {
   return h('div', { class: 'tl-result-running', role: 'status' },
     h('div', { class: 'tl-skeleton tl-shimmer' }, h('span', { class: 'spinner', 'aria-hidden': 'true' })),
-    h('p', { class: 'muted' }, 'Translating… this usually takes a few seconds. ',
+    h('p', { class: 'muted' }, 'Translating… this usually takes 10–30 seconds. ',
       h('span', { class: 'tl-elapsed', dataset: { since: String(toEpochMs(job.createdAt)) } })));
 }
 
