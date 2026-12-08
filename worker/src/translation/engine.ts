@@ -14,6 +14,7 @@ import {
   acquireJobLease, deleteTranslationJobRow, failTranslationJob, getTranslationJob, insertTranslationJob,
   releaseJobLease, touchJobPoll, type TranslationJob, type TranslationKind,
 } from "../store/translations.ts";
+import type { SubrequestBudget } from "../lib/subrequest-budget.ts";
 import { runImageStep } from "./image-job.ts";
 import { runVideoStep } from "./video-job.ts";
 
@@ -50,12 +51,21 @@ export async function deleteTranslationJob(ctx: WorkerContext, id: string): Prom
 export interface AdvanceOptions {
   /** Video media copies into R2; quick polls set false and leave completion to a step or cron. */
   downloads?: boolean;
+  /** Shared per-invocation external-fetch budget (cron); the unit is charged before it starts. */
+  budget?: SubrequestBudget;
+}
+
+/** Worst-case external fetches: image call + result copies; video submit, or query + media. */
+function advanceCost(job: TranslationJob, downloads: boolean): number {
+  if (job.kind === "image") return 5;
+  return job.upstreamTaskId ? (downloads ? 3 : 1) : 1;
 }
 
 /** Drives one unit of work synchronously and returns the updated job (404 when it does not exist). */
 export async function advanceTranslationJob(ctx: WorkerContext, id: string, opts: AdvanceOptions = {}): Promise<TranslationJob> {
   const job = await getTranslationJob(ctx, id);
   if (job.status !== "running") return job;
+  if (opts.budget && !opts.budget.consume(advanceCost(job, opts.downloads ?? true))) return job;
   const leaseToken = await acquireJobLease(ctx, id, LEASE_MS);
   if (!leaseToken) return job;
   try {

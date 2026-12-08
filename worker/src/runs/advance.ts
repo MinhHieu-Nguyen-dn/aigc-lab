@@ -5,8 +5,11 @@
  * run. Running results whose lease expired without an upstream task id are recovered as
  * interrupted. The cron visits least-recently-touched runs first so old runs cannot starve.
  */
-import type { ModelResult, RunJson } from "../../../src/server/run-store.ts";
+import type { ModelResult, RunInputs, RunJson } from "../../../src/server/run-store.ts";
+import type { VideoInputRef } from "../../../src/server/video-payload-builder.ts";
 import { all, first } from "../lib/d1.ts";
+import type { SubrequestBudget } from "../lib/subrequest-budget.ts";
+import { getVideoCatalog } from "../store/catalog.ts";
 import type { WorkerContext } from "../context.ts";
 import { acquireResultLease, getRun, markResultInterrupted, releaseResultLease, unfinishedResults } from "../store/runs.ts";
 import { executeImageResult } from "./image-step.ts";
@@ -66,15 +69,28 @@ export function pollRunInBackground(ctx: WorkerContext, runId: string): void {
   })().catch(() => undefined));
 }
 
-/** Cron tick: advance unfinished runs while no client is driving them (bounded per tick). */
-export async function advanceRunningRuns(ctx: WorkerContext): Promise<void> {
+/** Worst-case external fetches of one video submit: create + (policy + one upload per OSS ref). */
+function submitCost(family: string | undefined, inputs: RunInputs): number {
+  const refs = (inputs.refs ?? []) as unknown as VideoInputRef[];
+  const ossRefs = refs.filter((r) => !(family === "wan" && r.media === "image")).length;
+  return 1 + (ossRefs ? 1 + ossRefs : 0);
+}
+
+/**
+ * Cron tick: advance unfinished runs while no client is driving them. Work-unit caps AND a
+ * shared external-subrequest budget bound the tick; each unit is charged its worst-case
+ * fetch count before it starts, so the invocation is never cut off mid-submit by the cap.
+ */
+export async function advanceRunningRuns(ctx: WorkerContext, budget?: SubrequestBudget): Promise<void> {
   // Least-recently-touched first (round-robin): a backlog of old runs cannot starve new ones.
-  const runs = await all<{ id: string }>(ctx.db,
-    `SELECT r.id FROM runs r WHERE r.status = 'running'
+  const runs = await all<{ id: string; inputs: string }>(ctx.db,
+    `SELECT r.id, r.inputs FROM runs r WHERE r.status = 'running'
      ORDER BY COALESCE((SELECT MAX(rr.last_poll_at) FROM run_results rr WHERE rr.run_id = r.id), r.created_at) ASC
      LIMIT 50`);
+  const videoModels = (await getVideoCatalog(ctx)).models;
   let polls = 0, submits = 0, images = 0, recovered = 0;
-  for (const { id } of runs) {
+  for (const { id, inputs: inputsJson } of runs) {
+    const inputs = JSON.parse(inputsJson) as RunInputs;
     const rows = await all<{ model_key: string; data: string; last_poll_at: string | null }>(
       ctx.db, "SELECT model_key, data, last_poll_at FROM run_results WHERE run_id = ? ORDER BY idx ASC", id);
     for (const row of rows) {
@@ -87,16 +103,20 @@ export async function advanceRunningRuns(ctx: WorkerContext): Promise<void> {
         recovered++;
         try { await markResultInterrupted(ctx, id, result, leaseToken); } finally { await releaseResultLease(ctx, id, row.model_key, leaseToken); }
       } else if (result.status === "running" && result.upstreamTaskId && video && polls < 10 && isDue(row.last_poll_at, 45_000)) {
+        if (budget && !budget.consume(2)) continue; // query + possible download
         const leaseToken = await acquireResultLease(ctx, id, row.model_key, VIDEO_LEASE_MS);
         if (!leaseToken) continue;
         polls++;
         try { await executeVideoResult(ctx, id, row.model_key, leaseToken); } finally { await releaseResultLease(ctx, id, row.model_key, leaseToken); }
       } else if (result.status === "pending" && video && submits < 3) {
+        const family = videoModels.find((m) => m.key === row.model_key)?.family;
+        if (budget && !budget.consume(submitCost(family, inputs))) continue;
         const leaseToken = await acquireResultLease(ctx, id, row.model_key, VIDEO_LEASE_MS);
         if (!leaseToken) continue;
         submits++;
         try { await executeVideoResult(ctx, id, row.model_key, leaseToken); } finally { await releaseResultLease(ctx, id, row.model_key, leaseToken); }
       } else if (result.status === "pending" && !video && images < 2) {
+        if (budget && !budget.consume(1 + Math.max(1, inputs.n ?? 1))) continue; // call + downloads
         const leaseToken = await acquireResultLease(ctx, id, row.model_key, IMAGE_LEASE_MS);
         if (!leaseToken) continue;
         images++;

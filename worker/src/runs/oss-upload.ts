@@ -3,15 +3,16 @@
  * body is assembled as a stream so a 100MB video reference never fills the 128MB isolate.
  * The policy request carries the key; the OSS upload itself never does.
  */
-import { fetchPolicy } from "../../../src/server/upload-policy.ts";
+import { fetchPolicy, type UploadPolicy } from "../../../src/server/upload-policy.ts";
 import type { WorkerContext } from "../context.ts";
 import type { ModelStudioAuth } from "../context.ts";
 import type { SnapshotRef } from "./snapshot.ts";
 
 const UPLOAD_TIMEOUT_MS = 300_000;
 
-export async function uploadSnapshotToOss(ctx: WorkerContext, auth: ModelStudioAuth, apiModel: string, source: SnapshotRef, filename: string): Promise<string> {
-  const policy = await fetchPolicy(auth.endpoint, auth.apiKey, apiModel, AbortSignal.timeout(30_000));
+export async function uploadSnapshotToOss(ctx: WorkerContext, auth: ModelStudioAuth, apiModel: string, source: SnapshotRef, filename: string, prefetched?: UploadPolicy): Promise<string> {
+  // One policy covers every ref of a submit (same model, unique keys under upload_dir).
+  const policy = prefetched ?? await fetchPolicy(auth.endpoint, auth.apiKey, apiModel, AbortSignal.timeout(30_000));
   const obj = await ctx.media.get(source.key);
   if (!obj) throw new Error("Reference file expired before the model ran");
   const mime = obj.httpMetadata?.contentType ?? "application/octet-stream";

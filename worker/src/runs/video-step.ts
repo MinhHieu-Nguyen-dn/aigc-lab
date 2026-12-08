@@ -20,6 +20,7 @@ import { getVideoCatalog } from "../store/catalog.ts";
 import { claimVideoSubmit, findRunResult, markResultInterrupted, markRunDoneIfFinished, runExists, saveResult, touchResultPoll } from "../store/runs.ts";
 import { runPrefix, snapshotDataUri, type SnapshotRef } from "./snapshot.ts";
 import { uploadSnapshotToOss } from "./oss-upload.ts";
+import { fetchPolicy, type UploadPolicy } from "../../../src/server/upload-policy.ts";
 
 const MAX_VIDEO_TASK_AGE_MS = 24 * 60 * 60_000;
 const VIDEO_POLL_GIVE_UP_MS = 30 * 60_000;
@@ -32,13 +33,19 @@ function snapshotFor(prefix: string, ref: VideoInputRef): SnapshotRef {
 
 async function resolveUrls(ctx: WorkerContext, auth: ModelStudioAuth, model: VideoCatalogModel, apiModel: string, prefix: string, refs: VideoInputRef[]): Promise<{ urls: Map<string, string>; ossResolve: boolean }> {
   const urls = new Map<string, string>();
+  const isWanImage = (ref: VideoInputRef) => model.family === "wan" && ref.media === "image";
+  // One policy fetch for the whole submit instead of one per ref (subrequest budget).
+  let policy: UploadPolicy | undefined;
+  if (refs.some((ref) => !isWanImage(ref))) {
+    policy = await fetchPolicy(auth.endpoint, auth.apiKey, apiModel, AbortSignal.timeout(30_000));
+  }
   for (const ref of refs) {
     const source = snapshotFor(prefix, ref);
-    if (model.family === "wan" && ref.media === "image") {
+    if (isWanImage(ref)) {
       urls.set(ref.id, await snapshotDataUri(ctx, source));
     } else {
       const ext = (ref.filename.match(/\.[a-z0-9]+$/i)?.[0] ?? ".bin").slice(1).toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
-      urls.set(ref.id, await uploadSnapshotToOss(ctx, auth, apiModel, source, `${ref.id}.${ext}`));
+      urls.set(ref.id, await uploadSnapshotToOss(ctx, auth, apiModel, source, `${ref.id}.${ext}`, policy));
     }
   }
   return { urls, ossResolve: [...urls.values()].some((u) => u.startsWith("oss://")) };
@@ -62,6 +69,7 @@ async function submitVideo(ctx: WorkerContext, runId: string, modelKey: string, 
   const genInputs = found.inputs as import("../../../src/server/video-payload-builder.ts").VideoGenerationInputs;
   const prefix = runPrefix(found.projectId, found.taskId, runId);
   let result: ModelResult = { ...found.result, status: "running" };
+  let persisted = false;
   try {
     const { urls, ossResolve } = await resolveUrls(ctx, auth, model, result.apiModel, prefix, genInputs.refs);
     const { body } = buildVideoBody(model, genInputs, (ref) => urls.get(ref.id)!);
@@ -74,12 +82,17 @@ async function submitVideo(ctx: WorkerContext, runId: string, modelKey: string, 
     else {
       const out = taskOutput(outcome.data);
       if (!out.taskId) result = { ...result, status: "error", error: "Model Studio accepted the request but returned no task_id" };
-      else result = { ...result, upstreamTaskId: out.taskId, taskStatus: out.status || "PENDING" };
+      else {
+        result = { ...result, upstreamTaskId: out.taskId, taskStatus: out.status || "PENDING" };
+        // Persist the task id before ANY further work: a cut-off invocation must never resubmit.
+        await saveResult(ctx, runId, result, leaseToken);
+        persisted = true;
+      }
     }
   } catch (err) {
     result = { ...result, status: "error", error: `Failed to submit the video task: ${(err as Error).message.split(auth.apiKey).join("***")}` };
   }
-  await saveResult(ctx, runId, result, leaseToken);
+  if (!persisted) await saveResult(ctx, runId, result, leaseToken);
   await touchResultPoll(ctx, runId, modelKey);
   await markRunDoneIfFinished(ctx, runId);
 }

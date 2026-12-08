@@ -7,15 +7,16 @@
 import type { WorkerContext } from "../context.ts";
 import { dueTranslationJobs, isVideoJobPollDue } from "../store/translations.ts";
 import { advanceTranslationJob } from "./engine.ts";
+import type { SubrequestBudget } from "../lib/subrequest-budget.ts";
 
 export const POLL_STALE_MS = 20_000;
 
 /** Returns how many due jobs were visited. Failures are logged; the next tick retries. */
-export async function pollDueTranslationJobs(ctx: WorkerContext, limit: number, opts: { downloads?: boolean } = {}): Promise<number> {
+export async function pollDueTranslationJobs(ctx: WorkerContext, limit: number, opts: { downloads?: boolean; budget?: SubrequestBudget } = {}): Promise<number> {
   const rows = await dueTranslationJobs(ctx, limit, POLL_STALE_MS);
   for (const row of rows) {
     try {
-      await advanceTranslationJob(ctx, row.id, { downloads: opts.downloads ?? false });
+      await advanceTranslationJob(ctx, row.id, { downloads: opts.downloads ?? false, budget: opts.budget });
     } catch (err) {
       console.error(`translation poll ${row.id}: ${(err as Error)?.message ?? String(err)}`);
     }
