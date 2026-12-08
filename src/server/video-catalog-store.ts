@@ -5,6 +5,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { HttpError, isRecord } from "./http-utils.ts";
+import { parseProvider, type ModelProviderId } from "./model-providers.ts";
 import { DEFAULT_VIDEO_CATALOG } from "./video-catalog-defaults.ts";
 
 export const VIDEO_MODES = ["t2v", "i2v", "kf2v", "r2v"] as const;
@@ -26,6 +27,7 @@ export type PricePerSecond = Partial<Record<VideoResolution, number>>;
 export interface VideoCatalogModel {
   key: string;
   label: string;
+  provider: ModelProviderId;
   family: VideoFamily;
   /** API model id per supported mode. */
   modes: Partial<Record<VideoMode, string>>;
@@ -151,7 +153,7 @@ function validateModel(raw: unknown, i: number): VideoCatalogModel {
     throw new HttpError(400, `${f}.maxRefs.video and .audio must be 0 for the ${raw.family} family (image references only)`);
   }
   return {
-    key: raw.key, label: raw.label.trim(), family: raw.family as VideoFamily,
+    key: raw.key, label: raw.label.trim(), provider: parseProvider(raw.provider, `${f}.provider`), family: raw.family as VideoFamily,
     modes: validateModes(raw.modes, `${f}.modes`),
     pricePerSecond: priceTable(raw.pricePerSecond, `${f}.pricePerSecond`),
     ...(raw.audioPricePerSecond !== undefined && raw.audioPricePerSecond !== null

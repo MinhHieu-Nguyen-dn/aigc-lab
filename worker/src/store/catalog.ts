@@ -1,10 +1,13 @@
 /**
- * Image + video catalogs in the D1 settings table. Validation and defaults are the shared
+ * Image, video and translation catalogs in the D1 settings table. Validation and defaults are the shared
  * pure modules, so both deployments accept exactly the same catalog shapes.
  */
 import { DEFAULT_CATALOG, validateCatalog, type Catalog } from "../../../src/server/catalog-store.ts";
 import { validateVideoCatalog, type VideoCatalog } from "../../../src/server/video-catalog-store.ts";
 import { DEFAULT_VIDEO_CATALOG } from "../../../src/server/video-catalog-defaults.ts";
+import {
+  DEFAULT_TRANSLATION_CATALOG, TRANSLATION_SETTINGS_KEY, validateTranslationCatalog, type TranslationCatalog,
+} from "../../../src/server/translation-catalog-store.ts";
 import { first, run } from "../lib/d1.ts";
 import type { WorkerContext } from "../context.ts";
 
@@ -37,5 +40,14 @@ export const getVideoCatalog = (ctx: WorkerContext): Promise<VideoCatalog> =>
 export async function saveVideoCatalog(ctx: WorkerContext, input: unknown): Promise<VideoCatalog> {
   const catalog = validateVideoCatalog(input);
   await writeSetting(ctx, "video_catalog", catalog);
+  return catalog;
+}
+
+export const getTranslationCatalog = (ctx: WorkerContext): Promise<TranslationCatalog> =>
+  readSetting(ctx, TRANSLATION_SETTINGS_KEY, validateTranslationCatalog, () => structuredClone(DEFAULT_TRANSLATION_CATALOG));
+
+export async function saveTranslationCatalog(ctx: WorkerContext, input: unknown): Promise<TranslationCatalog> {
+  const catalog = validateTranslationCatalog(input);
+  await writeSetting(ctx, TRANSLATION_SETTINGS_KEY, catalog);
   return catalog;
 }

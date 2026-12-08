@@ -5,6 +5,8 @@
  * go through it, so a job is never executed twice concurrently. Credentials are Worker secrets.
  */
 import { buildAidgeRequest } from "../../../src/server/aidge-request-builder.ts";
+import { resolveTranslationModel } from "../../../src/server/translation-catalog-store.ts";
+import { getTranslationCatalog } from "../store/catalog.ts";
 import { parseImageTranslationBody, parseVideoTranslationBody } from "../../../src/server/translation-input-validation.ts";
 import { HttpError } from "../lib/http.ts";
 import { newId } from "../lib/d1.ts";
@@ -32,7 +34,8 @@ function requireConnection(ctx: WorkerContext) {
 /** Validates the body, records the request (key hidden) and persists a "running" job; work starts on step/cron. */
 export async function startTranslation(ctx: WorkerContext, kind: TranslationKind, body: Record<string, unknown>): Promise<TranslationJob> {
   const { input, params } = kind === "image" ? parseImageTranslationBody(body) : parseVideoTranslationBody(body);
-  const built = buildAidgeRequest(requireConnection(ctx), kind === "image" ? "ImageTranslationPro" : "VideoTranslation", params);
+  const { action } = resolveTranslationModel(await getTranslationCatalog(ctx), kind, body.model);
+  const built = buildAidgeRequest(requireConnection(ctx), action, params);
   const id = newId("tj");
   return insertTranslationJob(ctx, id, kind, input, built.recorded);
 }

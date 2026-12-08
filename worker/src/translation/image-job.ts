@@ -60,10 +60,10 @@ async function saveResultImages(ctx: WorkerContext, jobId: string, results: Arra
   );
 }
 
-/** One image step: the sync Aidge call plus the result copies. Wire params come from the recorded request. */
+/** One image step: the sync Aidge call plus the result copies. Operation and wire params come from the recorded request. */
 export async function runImageStep(ctx: WorkerContext, job: TranslationJob, leaseToken: string): Promise<void> {
   const imageUrl = str(job.input.imageUrl);
-  const built = buildAidgeRequest(aidgeAuth(ctx), "ImageTranslationPro", job.request?.params ?? {});
+  const built = buildAidgeRequest(aidgeAuth(ctx), job.request?.headers["x-acs-action"] ?? "ImageTranslationPro", job.request?.params ?? {});
   const outcome = await sendAidgeRequest(built, IMAGE_TRANSLATION_TIMEOUT_MS);
   if (!(await findTranslationJob(ctx, job.id))) return;
   if (!outcome.ok) {

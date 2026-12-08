@@ -90,6 +90,7 @@ export function deleteProject(ctx: AppContext, pid: string): void {
 }
 
 function toTask(ctx: AppContext, r: TaskRow): TaskJson {
+  const kind: TaskKind = r.kind === "video" ? "video" : "image";
   let models: string[] = [];
   try {
     const parsed: unknown = JSON.parse(r.models);
@@ -97,8 +98,11 @@ function toTask(ctx: AppContext, r: TaskRow): TaskJson {
   } catch {
     models = [];
   }
+  // A model removed from the registry drops out of the selection instead of failing the next compile.
+  const known = new Set(catalogKeysFor(ctx, kind));
+  models = models.filter((m) => known.has(m));
   return {
-    id: r.id, projectId: r.project_id, name: r.name, kind: r.kind === "video" ? "video" : "image",
+    id: r.id, projectId: r.project_id, name: r.name, kind,
     videoParams: parseStoredVideoParams(r.video_params), prompt: r.prompt, negativePrompt: r.negative_prompt,
     size: r.size, n: r.n, seed: r.seed, promptExtend: !!r.prompt_extend, models,
     refs: listRefs(ctx, r.project_id, r.id), createdAt: r.created_at, updatedAt: r.updated_at,
