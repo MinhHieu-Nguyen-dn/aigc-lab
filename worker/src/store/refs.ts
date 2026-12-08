@@ -17,6 +17,7 @@ import { all, first, run, batch, newId, nowIso } from "../lib/d1.ts";
 import { assetKey, putBytes, deletePrefix } from "../lib/r2.ts";
 import { fileUrlFor } from "../lib/files.ts";
 import type { WorkerContext } from "../context.ts";
+import { bytesToBase64 } from "../lib/base64.ts";
 
 interface RefRow {
   id: string; task_id: string; ord: number; filename: string; mime: string; bytes: number; rel_path: string;
@@ -137,10 +138,7 @@ export async function refBytes(ctx: WorkerContext, refId: string): Promise<{ byt
 /** Base64 data URI for the upstream `content` array (Wan image references). */
 export async function refDataUri(ctx: WorkerContext, refId: string): Promise<string> {
   const { bytes, mime } = await refBytes(ctx, refId);
-  let binary = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  return `data:${mime};base64,${btoa(binary)}`;
+  return `data:${mime};base64,${bytesToBase64(bytes)}`;
 }
 
 /** Removes every file of a task/run prefix (used by run cleanup helpers). */

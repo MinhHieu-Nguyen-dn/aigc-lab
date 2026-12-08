@@ -8,6 +8,7 @@ import type { RefJson } from "../../../src/server/ref-store.ts";
 import { HttpError } from "../lib/http.ts";
 import { assetKey, copyObject, deletePrefix } from "../lib/r2.ts";
 import type { WorkerContext } from "../context.ts";
+import { bytesToBase64 } from "../lib/base64.ts";
 
 export interface SnapshotRef { key: string }
 
@@ -39,8 +40,5 @@ export async function snapshotDataUri(ctx: WorkerContext, source: SnapshotRef): 
   if (!obj) throw new HttpError(409, "A reference file of this run expired before the model ran");
   const mime = obj.httpMetadata?.contentType ?? "application/octet-stream";
   const bytes = new Uint8Array(await obj.arrayBuffer());
-  let binary = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  return `data:${mime};base64,${btoa(binary)}`;
+  return `data:${mime};base64,${bytesToBase64(bytes)}`;
 }
