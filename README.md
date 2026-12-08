@@ -27,6 +27,11 @@ Everything runs on your machine: a Bun server bound to `127.0.0.1`, a SQLite fil
   - **Image Translation** (Aidge ImageTranslationPro): synchronous, with a before/after comparison of the original and translated image.
   - **Video Translation** (Aidge VideoTranslation): asynchronous; the server polls for the result and resumes polling after a restart.
   - Results are downloaded to `images/translations/<jobId>/` (served under `/files/translations/…`), so they outlive Aidge's expiring links. Inputs must be **public URLs**: Aidge downloads them itself and cannot reach `localhost`.
+- **Ad canvas** (sidebar **Tools** → **Ad canvas**, `/canvas/`): a node canvas that turns a product brief into a finished video ad (concept → assets → storyboard → shots → edit → final cut).
+  - It calls Model Studio through the server proxy `/canvas/proxy/*` with the credentials saved in **Global settings**; the browser never holds the key. Only the chat, AIGC, task, model-list and upload paths are forwarded.
+  - Settings pick a preset; the default **Product ads** reproduces a recorded run, and the other recorded runs are selectable presets.
+  - Run files go to `images/canvas/<runId>/` (served at `/canvas/output/<runId>/<file>`). Splitting and merging clips need `ffmpeg` and `ffprobe` on `PATH` (`brew install ffmpeg`).
+  - `/canvas/demos` is a gallery of saved runs and `/canvas/presenter` replays one. Seed recorded runs with `bun scripts/seed-canvas-demos.ts <recordings/output> [--force]` (honours `IMAGES_DIR`).
 
 Default catalog: Qwen Image 3.0, 3.0 Pro, 2.1 Pro and 2.1 Turbo. Edit it in the UI to add or rename models.
 

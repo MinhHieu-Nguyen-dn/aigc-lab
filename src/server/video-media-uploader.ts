@@ -20,7 +20,7 @@ export const DEFAULT_UPLOAD_ORIGIN = "https://dashscope-intl.aliyuncs.com";
 const POLICY_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 300_000;
 
-interface UploadPolicy {
+export interface UploadPolicy {
   policy: string;
   signature: string;
   upload_dir: string;
@@ -59,7 +59,7 @@ function parsePolicy(data: unknown): UploadPolicy | null {
   return out as unknown as UploadPolicy;
 }
 
-async function fetchPolicy(endpoint: string, apiKey: string, apiModel: string, stop: AbortSignal): Promise<UploadPolicy> {
+export async function fetchPolicy(endpoint: string, apiKey: string, apiModel: string, stop: AbortSignal): Promise<UploadPolicy> {
   let lastError = "no response";
   for (const origin of policyOrigins(endpoint)) {
     try {
@@ -83,7 +83,7 @@ async function fetchPolicy(endpoint: string, apiKey: string, apiModel: string, s
   throw new Error(`Temporary upload policy request failed: ${lastError}`);
 }
 
-async function uploadFile(policy: UploadPolicy, filename: string, source: RunRefSource, stop: AbortSignal): Promise<string> {
+export async function uploadFile(policy: UploadPolicy, filename: string, source: RunRefSource, stop: AbortSignal): Promise<string> {
   const key = `${policy.upload_dir}/${filename}`;
   const form = new FormData();
   form.append("OSSAccessKeyId", policy.oss_access_key_id);

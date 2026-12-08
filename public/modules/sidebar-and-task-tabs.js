@@ -5,7 +5,16 @@ import { h, clear } from './dom-helpers.js';
 import { state } from './app-state.js';
 import { selectProject, selectTask, createTask, renameTask } from './navigation-controller.js';
 
+// "Ad canvas" (WonderClip ad studio at /canvas/) is a separate page, so a plain link, not an SPA view.
+function ensureAdCanvasLink(listEl) {
+  const tools = listEl.closest('.sidebar')?.querySelector('.sidebar-tools');
+  if (!tools || tools.querySelector('#open-ad-canvas')) return;
+  tools.append(h('a', { id: 'open-ad-canvas', href: '/canvas/', class: 'nav-item nav-tool', style: 'text-decoration:none' },
+    h('span', { class: 'nav-tool-icon', 'aria-hidden': 'true' }, '✦'), 'Ad canvas'));
+}
+
 export function renderSidebar(listEl) {
+  ensureAdCanvasLink(listEl);
   clear(listEl);
   if (!state.projects.length) {
     listEl.append(h('li', { class: 'muted small sidebar-empty' }, 'No projects yet.'));

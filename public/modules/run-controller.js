@@ -8,6 +8,7 @@ import { state, emit } from './app-state.js';
 import { api, enc, asArray } from './api-client.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { flushAutosave } from './task-autosave.js';
+import { syncUrl } from './url-routes.js';
 
 const polling = new Set();
 const MAX_POLL_FAILURES = 10;
@@ -109,6 +110,9 @@ export async function loadRuns(taskId) {
     if (state.runsTaskId !== taskId) return;
     state.runs = runs;
     if (!runs.some((r) => r.id === state.selectedRunId)) state.selectedRunId = runs[0]?.id ?? null;
+    // Reflect the selection (requested run kept, or newest-run fallback) in the address bar so a
+    // deep link to an unknown run no longer leaves a stale /runs/<unknown> segment behind.
+    syncUrl('replace', state.selectedRunId);
     runs.filter((r) => !isFinished(r)).forEach((r) => pollRun(r.id, { video: isVideoRun(r) }));
   } catch (err) {
     reportError(err, 'Could not load run history');

@@ -2,7 +2,8 @@
  * Static file serving:
  *  - `/files/*` -> images/projects/** and images/translations/** only (read-only, traversal-safe;
  *    never the DB or credential files). Single byte ranges are honoured so result videos can seek.
- *  - everything else non-API -> public/ with index.html fallback for extensionless paths
+ *  - everything else non-API -> public/ with an index.html fallback for extensionless SPA paths
+ *    (deep links such as /projects/:pid/tasks/:tid). /api, /files and /canvas are never shadowed.
  */
 import { statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -44,11 +45,25 @@ export function serveImagesFile(ctx: AppContext, subPath: string, range?: string
   return fileResponse(target, "private, max-age=3600", range);
 }
 
+/** Prefixes owned by other handlers or apps; the SPA fallback must never answer for them. */
+const NON_SPA_PREFIXES = ["/api", "/files", "/canvas"];
+
+/** Route shapes the SPA router understands (url-routes.js); other paths are real 404s. */
+const SPA_ROUTE = /^\/(?:projects\/[^/]+(?:\/tasks\/[^/]+(?:\/runs\/[^/]+)?)?|settings|history|leaderboard|tools\/(?:image-translation|video-translation))$/;
+
+/** True when a known extensionless client route should be answered with the SPA shell (index.html). */
+export function isSpaPath(pathname: string): boolean {
+  if (NON_SPA_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"))) return false;
+  const last = pathname.split("/").pop() ?? "";
+  if (last.includes(".")) return false;
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  return clean === "/" || SPA_ROUTE.test(clean);
+}
+
 export function servePublic(ctx: AppContext, pathname: string): Response {
   const target = safeResolve(ctx.publicDir, pathname === "/" ? "index.html" : pathname);
   if (target && isFile(target)) return fileResponse(target, "no-cache");
-  const last = pathname.split("/").pop() ?? "";
   const index = join(ctx.publicDir, "index.html");
-  if (!last.includes(".") && isFile(index)) return fileResponse(index, "no-cache");
+  if (isSpaPath(pathname) && isFile(index)) return fileResponse(index, "no-cache");
   return errorResponse(404, "Not found");
 }
