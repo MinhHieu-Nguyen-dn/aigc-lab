@@ -37,6 +37,20 @@ runtime tests: `npm test` (vitest + workerd, upstreams mocked — no paid calls)
 typecheck: `npm run typecheck`. The Bun app is unchanged: `bun test` and
 `bun run typecheck` stay green at the repo root.
 
+**HTTPS only, no version URLs.** The Worker redirects plain HTTP to HTTPS before the password
+gate and sends HSTS (loopback hosts are exempt; `dev.host` in `wrangler.jsonc` keeps local
+development on `localhost`). `preview_urls` is `false`, so old versions have no public URL of
+their own; keep it that way, because each one would run old code against the live data and keys.
+
+**Releasing an update.** Run `npm run typecheck && npm test`, apply any new migration (export
+the database first with `npx wrangler d1 export aigc-lab-db --remote --output=<path outside
+the repo>`), note the live version from `npx wrangler deployments list`, then
+`npx wrangler deploy --tag <short-sha> --message "<summary>"`. Check that `/` answers 403 with
+the login page, `/api/capabilities` answers 401 without a session, and `http://` redirects.
+To undo, `npx wrangler rollback <version-id>`: it restores code only, not D1 or R2. Never
+roll back to a version that predates the login throttle; one that predates the HTTPS redirect
+serves plain HTTP again until you redeploy.
+
 **Retention (72 h).** An R2 lifecycle rule deletes everything under `assets/` — uploaded
 references, generated images/videos, translation outputs and canvas run files — **3 days**
 after creation. Seeded demos under `demos/` never expire. D1 rows survive their files: the

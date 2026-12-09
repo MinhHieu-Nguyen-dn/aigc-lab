@@ -14,11 +14,15 @@ export const JSON_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
 export const readJsonBody = (req: Request): Promise<Record<string, unknown>> =>
   readJsonObjectCapped(req, JSON_BODY_LIMIT_BYTES);
 
-/** Stops other sites from framing the UI (clickjacking the run/delete buttons). */
-export function withFramingProtection(res: Response): Response {
+/**
+ * Stops other sites from framing the UI (clickjacking the run/delete buttons) and pins the
+ * browser to HTTPS for a year (browsers ignore that header on plain HTTP).
+ */
+export function withSecurityHeaders(res: Response): Response {
   // Asset responses carry immutable headers; rebuild before adding security headers.
   const out = new Response(res.body, res);
   out.headers.set("x-frame-options", "DENY");
   out.headers.set("content-security-policy", "frame-ancestors 'none'");
+  out.headers.set("strict-transport-security", "max-age=31536000");
   return out;
 }

@@ -8,6 +8,9 @@
   "compatibility_flags": ["nodejs_compat"],
   // workers.dev fallback route (the custom domain below is the primary URL).
   "workers_dev": true,
+  // No per-version URLs: each one would keep serving that old version against the live D1, R2 and
+  // keys. Must be explicit; leaving it out does not switch an enabled setting off.
+  "preview_urls": false,
   "assets": {
     "directory": "../public",
     "binding": "ASSETS",
@@ -26,5 +29,8 @@
   "routes": [
     { "pattern": "aigc-lab.aisa-vnm-ali.hieunm.fyi", "custom_domain": true }
   ],
-  "observability": { "enabled": true, "traces": { "enabled": true } }
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  // `wrangler dev` would otherwise present requests as plain HTTP on the custom domain above,
+  // which the HTTPS redirect would bounce forever.
+  "dev": { "host": "localhost" }
 }
