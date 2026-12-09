@@ -1,5 +1,6 @@
 /**
- * Worker entry: HTTPS redirect, then the password gate (covers assets and API alike), then
+ * Worker entry: HTTPS redirect, the signed /shared/ links for translation inputs (the one public
+ * route), then the password gate (covers assets and API alike), then
  * API routes, /files from R2, the ad canvas, and Workers Static Assets with an index.html SPA
  * fallback only for the client route shapes (shared spa-paths). The scheduled handler (cron)
  * advances async video tasks and unfinished runs.
@@ -19,6 +20,8 @@ import { registerCatalogRoutes } from "./routes/catalog.ts";
 import { registerCredentialRoutes } from "./routes/credentials.ts";
 import { registerRunRoutes } from "./routes/runs.ts";
 import { registerTranslationRoutes } from "./routes/translations.ts";
+import { registerTranslationUploadRoutes } from "./routes/translation-uploads.ts";
+import { isSharedPath, serveSharedInput } from "./lib/shared-input-route.ts";
 import { registerRatingsHistoryRoutes } from "./routes/ratings-history.ts";
 import { createCanvasHandler } from "./routes/canvas.ts";
 import { cronTick } from "./cron.ts";
@@ -32,6 +35,7 @@ function buildApiRouter(): Router<WorkerContext> {
   registerCapabilitiesRoutes(router);
   registerRunRoutes(router);
   registerTranslationRoutes(router);
+  registerTranslationUploadRoutes(router);
   registerRatingsHistoryRoutes(router);
   return router;
 }
@@ -58,6 +62,8 @@ export default {
     const url = new URL(req.url);
     const redirect = httpsRedirect(url);
     if (redirect) return redirect;
+    // The only route outside the password gate: signed links for Aidge to download an upload.
+    if (isSharedPath(url.pathname)) return withSecurityHeaders(await serveSharedInput(makeContext(env, exec), req, url));
     const gated = await gateResponse(req, env, url);
     if (gated) return withSecurityHeaders(gated);
     const ctx = makeContext(env, exec);
