@@ -62,7 +62,7 @@ Data layout: `images/studio.db` (SQLite), `images/credentials.json` and `images/
 
 ## Translation file upload
 
-Optional, local Bun app only. Both translation forms always take a URL. With your own Cloudflare R2 bucket set up, they also offer **Upload a file…**: the server stores the file in the private bucket under a random name in `assets/translation-inputs/`, signs a download link that works for 72 hours, and puts it in the URL field. Submitting is then the same as with a pasted URL.
+Optional. Available on the local Bun app (needs your own R2 credentials) and on the deployed Worker (uses its R2 binding, no extra setup; see [cloudflare-deployment.md](cloudflare-deployment.md)). Both translation forms always take a URL. With your own Cloudflare R2 bucket set up, they also offer **Upload a file…**: the server stores the file in the private bucket under a random name in `assets/translation-inputs/`, signs a download link that works for 72 hours, and puts it in the URL field. Submitting is then the same as with a pasted URL.
 
 Setup:
 
@@ -88,6 +88,7 @@ The app sets the file to mode `0600` the first time it uses it.
 - After 72 hours the job's original image or video no longer loads. Translated results are saved locally and stay.
 - Aidge has accepted such a link for both image and video translation. The video test covered speech translation of one 15-second MP4.
 - API: `POST /api/translation-uploads/image` or `/video` (multipart `file`) returns `{ url, expiresAt }`; `GET /api/capabilities` reports `translationUpload` ([src/server/routes/translation-upload-routes.ts](../src/server/routes/translation-upload-routes.ts), [src/server/r2-media-storage.ts](../src/server/r2-media-storage.ts)).
+- Worker: same endpoints, but the body is the raw file with `?filename=` (`translationUpload: "raw"`), videos are capped at 100 MB, and the link is a signed `/shared/…` URL on the Worker host ([worker/src/translation/input-upload.ts](../worker/src/translation/input-upload.ts), [worker/src/lib/shared-input-route.ts](../worker/src/lib/shared-input-route.ts)).
 
 ## Endpoints and mocks
 

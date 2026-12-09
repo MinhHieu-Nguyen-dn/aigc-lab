@@ -5,3 +5,4 @@ test-assets/
 plans/
 .dev.vars
 .wrangler/
+test-videos/

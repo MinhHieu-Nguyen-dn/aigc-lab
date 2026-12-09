@@ -14,9 +14,9 @@ import { assetKey, putStream } from "../lib/r2.ts";
 import type { WorkerContext } from "../context.ts";
 import { addRefBytes, assertRoomForRef, persistRefRow, refRelPath, rowsFor, uploadCap, SENDABLE_IMAGE_MESSAGE } from "./refs.ts";
 
-const SNIFF_BYTES = 64 * 1024;
+export const SNIFF_BYTES = 64 * 1024;
 
-function concat(chunks: Uint8Array[], total: number): Uint8Array {
+export function concat(chunks: Uint8Array[], total: number): Uint8Array {
   const out = new Uint8Array(total);
   let off = 0;
   for (const c of chunks) { out.set(c, off); off += c.byteLength; }
@@ -24,7 +24,7 @@ function concat(chunks: Uint8Array[], total: number): Uint8Array {
 }
 
 /** Consumes a body fully so no read can survive the response (bounded error paths only). */
-async function drain(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+export async function drain(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
   for (;;) { const { done } = await reader.read(); if (done) break; }
 }
 
@@ -47,7 +47,7 @@ async function readBodyCapped(body: ReadableStream<Uint8Array>, max: number): Pr
 }
 
 /** Yields the validated prefix first, then pulls the remainder of the request body. */
-function prefixThenReader(prefix: Uint8Array, reader: ReadableStreamDefaultReader<Uint8Array>): ReadableStream<Uint8Array> {
+export function prefixThenReader(prefix: Uint8Array, reader: ReadableStreamDefaultReader<Uint8Array>): ReadableStream<Uint8Array> {
   let sentPrefix = false;
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
