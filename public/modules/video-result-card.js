@@ -1,6 +1,7 @@
 /**
  * Per-model card for a video run: the generated video(s) (`<video controls preload="metadata">`
- * + download + like/dislike, rating index = position in `videos`), metrics (latency, submit
+ * + download + like/dislike, rating index = position in `videos`; the last frame when the model
+ * returned one, handy as the first frame of the next shot), metrics (latency, submit
  * latency, download time, request id, est. cost, mode, upstream task status / id, size,
  * duration, file size), omitted params, error and the collapsible API request.
  * While pending/running it shows an elapsed timer and the upstream task status.
@@ -47,7 +48,17 @@ function renderVideos(result, run, { alias, onRated }) {
           runId: run.id, modelKey: result.modelKey, index: i, image: video,
           onRated: (rating) => { recordRating(run.id, result.modelKey, i, rating); onRated?.(); },
         }),
-        video.expired ? null : h('a', { href: video.url, download: fileName(video.url, i) }, 'Download'))))));
+        video.expired ? null : h('a', { href: video.url, download: fileName(video.url, i) }, 'Download'))),
+    video.lastFrameUrl && !video.expired ? renderLastFrame(video.lastFrameUrl, name, i) : null)));
+}
+
+/** Thumbnail + download link for the clip's last frame (returned on request by HappyWan). */
+function renderLastFrame(url, name, i) {
+  return h('div', { class: 'row small' },
+    h('a', { href: url, target: '_blank', rel: 'noopener' },
+      h('img', { src: url, alt: `${name} · video ${i + 1} · last frame`, loading: 'lazy', style: { maxHeight: '64px', borderRadius: '4px' } })),
+    h('span', { class: 'muted' }, 'Last frame'),
+    h('a', { href: url, download: fileName(url, i) }, 'Download'));
 }
 
 function renderMetrics(result, blind) {

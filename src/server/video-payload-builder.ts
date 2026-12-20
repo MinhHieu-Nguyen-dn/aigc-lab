@@ -6,7 +6,7 @@
  * Stored and previewed payloads use `<image #k: file, bytes>` stand-ins, never file data or signed URLs.
  */
 import { compileVideoPrompt } from "./prompt-compiler.ts";
-import type { VideoCatalogModel, VideoMedia, VideoMode } from "./video-catalog-store.ts";
+import { SMART_DURATION, type VideoCatalogModel, type VideoMedia, type VideoMode } from "./video-catalog-store.ts";
 import { buildFamilyRequest, usesAspectRatio, type ResolvedRef, type VideoMediaItem } from "./video-payload-families.ts";
 import type { VideoParams } from "./video-params-validation.ts";
 import type { RefRole } from "./video-mode-detection.ts";
@@ -48,7 +48,8 @@ export interface VideoModelPlan {
 }
 
 export const MODE_LABELS: Record<VideoMode, string> = {
-  t2v: "text-to-video", i2v: "first-frame image-to-video", kf2v: "first+last frame video", r2v: "reference-to-video",
+  t2v: "text-to-video", i2v: "single-frame image-to-video", kf2v: "first+last frame video", r2v: "reference-to-video",
+  edit: "video editing", extend: "video extension",
 };
 
 /** API model id for the mode, or the model's first id when it lacks the mode (for display only). */
@@ -81,8 +82,15 @@ function ineligibility(model: VideoCatalogModel, inputs: VideoGenerationInputs):
   const { mode, videoParams: p } = inputs;
   if (!model.modes[mode]) return `${model.label} does not support ${MODE_LABELS[mode]}`;
   if (!model.resolutions.includes(p.resolution)) return `${model.label} does not offer ${p.resolution} (available: ${model.resolutions.join(", ")})`;
-  if (p.duration < model.durations.min || p.duration > model.durations.max) {
-    return `${model.label} supports ${model.durations.min}-${model.durations.max}s, not ${p.duration}s`;
+  const lastOnly = mode === "i2v" && !inputs.refs.some((r) => r.role === "first_frame");
+  if (lastOnly && !model.supportsLastFrameOnly) return `${model.label} needs a first frame (a last frame alone is not supported)`;
+  // An edit always runs at the source video's length (duration -1), whatever is selected.
+  if (mode !== "edit") {
+    if (p.duration === SMART_DURATION) {
+      if (!model.supportsSmartDuration) return `${model.label} needs a fixed duration (smart duration is not supported)`;
+    } else if (p.duration < model.durations.min || p.duration > model.durations.max) {
+      return `${model.label} supports ${model.durations.min}-${model.durations.max}s, not ${p.duration}s`;
+    }
   }
   if (usesAspectRatio(model, mode) && !model.aspectRatios.includes(p.aspectRatio)) {
     return `${model.label} does not support aspect ratio ${p.aspectRatio} (available: ${model.aspectRatios.join(", ")})`;

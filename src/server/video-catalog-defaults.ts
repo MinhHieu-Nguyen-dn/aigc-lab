@@ -2,7 +2,11 @@
  * Default video catalog: Model Studio (Singapore) video models with USD per-second prices from the
  * Model Studio pricing / model pages (docs checked 2026-12). Wan models take every mode with one API
  * model id; PixVerse uses one id per mode; Vidu has no t2v/kf2v model in Singapore.
- * HappyWan (`happywan`, `happywan-prime`) runs up to 45 s; it is sent in the Wan 3.0 request format.
+ * HappyWan (`happywan`, `happywan-prime`) uses the Wan 3.0 request format (verified with real calls
+ * 2026-12-19) and adds: 2-45 s or smart duration (-1), up to 50 images / 10 videos / 10 audio refs,
+ * edit / extend tasks (`reference_task_type`), a last-frame-only start, `return_last_frame`, mov output.
+ * It documents no seed or prompt_extend, bills input video seconds too (prime at a lower input price),
+ * and one workspace runs about one HappyWan task at a time (both models share one queue).
  */
 import { DEFAULT_PROVIDER } from "./model-providers.ts";
 import type { VideoCatalog, VideoCatalogModel } from "./video-catalog-store.ts";
@@ -28,12 +32,26 @@ function viduR2v(key: string, label: string, variant: string, extra: Pick<VideoC
   };
 }
 
+function happyWan(key: string, label: string, output: [number, number, number], input: [number, number, number]): VideoCatalogModel {
+  const base = wan(key, label, key, output, 45);
+  return {
+    ...base,
+    modes: { ...base.modes, edit: key, extend: key },
+    inputPricePerSecond: { "480P": input[0], "720P": input[1], "1080P": input[2] },
+    maxRefs: { image: 50, video: 10, audio: 10 },
+    refTemplates: { image: "@Image{n}", video: "@Video{n}", audio: "@Audio{n}" },
+    supportsSeed: false, supportsPromptExtend: false,
+    concurrencyGroup: "happywan", maxConcurrent: 1,
+    supportsSmartDuration: true, supportsLastFrame: true, supportsLastFrameOnly: true, supportsMov: true,
+  };
+}
+
 export const DEFAULT_VIDEO_CATALOG: VideoCatalog = {
   models: [
     wan("wan3.0-video", "Wan 3.0 Video", "wan3.0-video", [0.05, 0.1, 0.2]),
     wan("wan3.0-video-prime", "Wan 3.0 Video Prime", "wan3.0-video-prime", [0.068, 0.14, 0.28]),
-    wan("happywan", "HappyWan", "happywan", [0.05, 0.1, 0.2], 45),
-    wan("happywan-prime", "HappyWan Prime", "happywan-prime", [0.068, 0.14, 0.28], 45),
+    happyWan("happywan", "HappyWan", [0.05, 0.1, 0.2], [0.05, 0.1, 0.2]),
+    happyWan("happywan-prime", "HappyWan Prime", [0.068, 0.14, 0.28], [0.0408, 0.084, 0.168]),
     {
       key: "pixverse-v6", label: "PixVerse V6", provider: DEFAULT_PROVIDER, family: "pixverse",
       modes: { t2v: "pixverse/pixverse-v6-t2v", i2v: "pixverse/pixverse-v6-it2v", kf2v: "pixverse/pixverse-v6-kf2v", r2v: "pixverse/pixverse-v6-r2v" },

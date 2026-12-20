@@ -1,7 +1,8 @@
 /**
  * Video task editor: prompt (chip editor over @references numbered per media type), negative
- * prompt, @references panel, first/last frame slots, detected mode badge, video params, model
- * checklist with cost estimate, and the View request / Run actions. Every edit mutates the task
+ * prompt, @references panel, first/last frame slots, detected mode badge (from the refs and the
+ * task type), video params, a long-form structure hint for clips over 20 s, model checklist with
+ * cost estimate, and the View request / Run actions. Every edit mutates the task
  * in place and is autosaved (debounced PATCH, `videoParams` sent whole).
  */
 import { h, button } from './dom-helpers.js';
@@ -17,6 +18,8 @@ import { createVideoModelChecklist } from './video-model-checklist.js';
 import { mediaFilesFrom } from './video-ref-upload.js';
 import { ensureVideoCatalog, videoCatalogModel } from './video-catalog-store.js';
 import { detectVideoMode, promptRefs, mediaNumbering, MODE_LABELS } from './video-mode-detection.js';
+import { normalizeVideoParams } from './video-model-eligibility.js';
+import { needsLongForm, hasLongFormStructure, longFormTemplate } from './video-long-form-prompt.js';
 
 export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
   const offs = [];
@@ -39,6 +42,7 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
     frames.render();
     promptEditor.refreshChips();
     updateMode();
+    updateLongFormNote();
     models.render();
   }
 
@@ -51,7 +55,7 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
     getRefs: () => promptRefs(task.refs),
     labelFor: (refId, refs) => mediaNumbering(refs).get(refId) ?? null,
     filesFrom: mediaFilesFrom,
-    onChange: (prompt) => save({ prompt }),
+    onChange: (prompt) => { save({ prompt }); updateLongFormNote(); },
     onFiles: (files) => refsPanel.upload(files),
     placeholder: 'Describe the video. Type @ to reference an uploaded image, video or audio.',
     emptyText: 'No matching references. Upload images, videos or audio first.',
@@ -75,8 +79,24 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
   const runBtn = button('Run', () => onRun(), { variant: 'primary' });
   const compileBtn = button('View request', () => onCompile());
 
+  const currentMode = () => detectVideoMode(task.refs, normalizeVideoParams(task.videoParams).taskType);
+
+  const longFormNote = h('div', { class: 'field-note warn row', hidden: true },
+    h('span', {}, 'Clips over 20 s (or smart length) work best in the long-form structure: summary, global setup, timed segments.'),
+    button('Insert template', () => {
+      const current = promptEditor.getValue();
+      const next = `${current ? `${current}\n\n` : ''}${longFormTemplate(normalizeVideoParams(task.videoParams).duration)}`;
+      promptEditor.setValue(next);
+      save({ prompt: next });
+      updateLongFormNote();
+    }));
+  function updateLongFormNote() {
+    const { mode } = currentMode();
+    longFormNote.hidden = !needsLongForm(normalizeVideoParams(task.videoParams), mode) || hasLongFormStructure(task.prompt);
+  }
+
   function updateMode() {
-    const { mode, error } = detectVideoMode(task.refs);
+    const { mode, error } = currentMode();
     modeBadge.textContent = mode ? mode.toUpperCase() : 'Conflict';
     modeBadge.className = `badge mode-badge ${mode ? 'status-info' : 'status-error'}`;
     modeNote.textContent = mode ? MODE_LABELS[mode] : error;
@@ -86,7 +106,7 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
 
   function updateActions() {
     const none = !(task.models ?? []).length;
-    const { error } = detectVideoMode(task.refs);
+    const { error } = currentMode();
     runBtn.disabled = none || Boolean(error);
     compileBtn.disabled = none;
     runBtn.title = error ?? (none ? 'Select at least one model' : 'Run all selected models in parallel');
@@ -96,7 +116,7 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
     task,
     onChange: (keys) => { save({ models: keys }); updateNegativeNote(); updateActions(); },
   });
-  const params = createVideoParamsFields(task, save, () => models.render());
+  const params = createVideoParamsFields(task, save, () => { models.render(); updateMode(); updateLongFormNote(); });
 
   offs.push(on('video-catalog', () => { params.renderOptions(); models.render(); updateNegativeNote(); }));
   ensureVideoCatalog().catch((err) => {
@@ -105,6 +125,7 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
   });
   updateMode();
   updateNegativeNote();
+  updateLongFormNote();
 
   const el = h('div', { class: 'editor-grid' },
     h('div', { class: 'editor-main stack' },
@@ -112,12 +133,13 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
       h('div', { class: 'field' },
         h('span', { class: 'field-label' }, 'Prompt'),
         promptEditor.el,
-        h('span', { class: 'field-note' }, 'Type @ to insert a reference chip; chips compile per media type (e.g. "image 1", "video 1").')),
+        h('span', { class: 'field-note' }, 'Type @ to insert a reference chip; chips compile per media type (e.g. "image 1", "video 1").'),
+        longFormNote),
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Negative prompt'), negative, negativeNote),
       refsPanel.el,
       h('div', { class: 'field' },
         h('span', { class: 'field-label' }, 'Frames (image-to-video)'),
-        h('span', { class: 'field-note' }, 'First frame only → I2V; first + last → KF2V. Cannot be combined with @references.'),
+        h('span', { class: 'field-note' }, 'One frame → I2V (a last frame alone needs HappyWan); first + last → KF2V. Cannot be combined with @references.'),
         frames.el)),
     h('div', { class: 'editor-side stack' },
       params.el,
@@ -126,6 +148,6 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
 
   return {
     el,
-    dispose: () => { offs.forEach((off) => off()); promptEditor.dispose(); },
+    dispose: () => { offs.forEach((off) => off()); models.dispose(); promptEditor.dispose(); },
   };
 }

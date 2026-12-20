@@ -83,7 +83,9 @@ const builders = {
   },
 };
 
+/** A missing value falls back to the field's `default` (a value, or a function of the model). */
 export function createField(field, model, context) {
-  const control = builders[field.kind](field, model[field.name], context);
+  const fallback = typeof field.default === 'function' ? field.default(model) : field.default;
+  const control = builders[field.kind](field, model[field.name] ?? fallback, context);
   return { ...control, name: field.name };
 }

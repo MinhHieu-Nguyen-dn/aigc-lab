@@ -1,6 +1,8 @@
 /**
- * Video generation parameters: resolution, duration (whole seconds 1–30), aspect ratio, audio,
- * seed and prompt extend. Resolution and aspect-ratio options are the union of the video
+ * Video generation parameters: task type (auto / edit / extend), resolution, duration (whole
+ * seconds 1–45, or smart: the model picks), aspect ratio, audio, last frame, output format, seed
+ * and prompt extend. Options a model does not support are left out of its request (see the
+ * request view's "omitted" list). Resolution and aspect-ratio options are the union of the video
  * catalog models' `resolutions` / `aspectRatios` (no hardcoded lists); models that do not
  * support the chosen value are greyed out by the model checklist.
  * Every change saves the full `videoParams` object (the autosave merge is shallow).
@@ -8,7 +10,13 @@
 import { h, clear } from './dom-helpers.js';
 import { state } from './app-state.js';
 import { createSeedField, createPromptExtendField } from './task-params-fields.js';
-import { normalizeVideoParams, optionUnion, DURATION_LIMITS } from './video-model-eligibility.js';
+import { normalizeVideoParams, optionUnion, DURATION_LIMITS, SMART_DURATION } from './video-model-eligibility.js';
+
+const TASK_TYPE_OPTIONS = [
+  ['auto', 'Auto (from frames and references)'],
+  ['edit', 'Edit a reference video'],
+  ['extend', 'Extend reference video(s)'],
+];
 
 const RATIO_LABELS = { adaptive: 'Adaptive (follow input)' };
 
@@ -27,22 +35,52 @@ export function createVideoParamsFields(task, save, onParamsChange) {
   const resolution = h('select', { onChange: (e) => update({ resolution: e.target.value }) });
   const aspect = h('select', { onChange: (e) => update({ aspectRatio: e.target.value }) });
 
+  const taskType = h('select', {
+    onChange: (e) => { update({ taskType: e.target.value }); syncDuration(); },
+  }, TASK_TYPE_OPTIONS.map(([v, label]) => h('option', { value: v, selected: v === params().taskType }, label)));
+
+  /** Last fixed duration, restored when smart duration is switched off. */
+  let fixedDuration = params().duration > 0 ? params().duration : 5;
   const durationError = h('p', { class: 'field-note error', hidden: true });
+  const durationNote = h('p', { class: 'field-note', hidden: true });
   const duration = h('input', {
-    type: 'number', min: DURATION_LIMITS.min, max: DURATION_LIMITS.max, step: 1, value: String(params().duration),
+    type: 'number', min: DURATION_LIMITS.min, max: DURATION_LIMITS.max, step: 1, value: String(fixedDuration),
     onInput: (e) => {
       const value = Number(e.target.value);
       const valid = Number.isInteger(value) && value >= DURATION_LIMITS.min && value <= DURATION_LIMITS.max;
       durationError.hidden = valid;
       durationError.textContent = valid ? '' : `Duration must be a whole number of seconds from ${DURATION_LIMITS.min} to ${DURATION_LIMITS.max}.`;
-      if (valid) update({ duration: value });
+      if (valid) { fixedDuration = value; update({ duration: value }); }
     },
   });
+  const smart = h('input', {
+    type: 'checkbox', checked: params().duration === SMART_DURATION,
+    onChange: (e) => { update({ duration: e.target.checked ? SMART_DURATION : fixedDuration }); syncDuration(); },
+  });
+  /** The number input is off under smart duration and for an edit (it follows the source video). */
+  function syncDuration() {
+    const p = params();
+    const edit = p.taskType === 'edit';
+    duration.disabled = edit || p.duration === SMART_DURATION;
+    smart.disabled = edit;
+    durationNote.hidden = !edit && p.duration !== SMART_DURATION;
+    durationNote.textContent = edit
+      ? 'An edit keeps the length of the source video.'
+      : 'Smart duration: the model picks the length (HappyWan); cost is known after the run.';
+  }
+  syncDuration();
 
   const audio = h('input', {
     type: 'checkbox', checked: params().audio,
     onChange: (e) => update({ audio: e.target.checked }),
   });
+
+  const lastFrame = h('input', {
+    type: 'checkbox', checked: params().returnLastFrame,
+    onChange: (e) => update({ returnLastFrame: e.target.checked }),
+  });
+  const outputFormat = h('select', { onChange: (e) => update({ outputFormat: e.target.value }) },
+    [['mp4', 'MP4'], ['mov', 'MOV (QuickTime)']].map(([v, label]) => h('option', { value: v, selected: v === params().outputFormat }, label)));
 
   function fillSelect(select, field, current, labels = {}) {
     const values = optionUnion(state.videoCatalog.models, field, current);
@@ -58,11 +96,20 @@ export function createVideoParamsFields(task, save, onParamsChange) {
   renderOptions();
 
   const el = h('div', { class: 'params-grid video-params' },
+    h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Task type'), taskType,
+      h('span', { class: 'field-note' }, 'Edit and extend work on @reference videos (HappyWan).')),
     h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Resolution'), resolution),
-    h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Duration (s)'), duration, durationError),
+    h('div', { class: 'field' },
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Duration (s)'), duration),
+      h('label', { class: 'check-field' }, smart, h('span', {}, 'Smart duration')),
+      durationError, durationNote),
     h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Aspect ratio'), aspect),
     h('label', { class: 'check-field' }, audio,
       h('span', {}, 'Audio', h('small', { class: 'muted block' }, 'Generate a soundtrack (models without audio support ignore it)'))),
+    h('label', { class: 'check-field' }, lastFrame,
+      h('span', {}, 'Return last frame', h('small', { class: 'muted block' }, 'Also save the final frame as an image, e.g. to chain the next shot'))),
+    h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Output format'), outputFormat,
+      h('span', { class: 'field-note' }, 'Models without .mov output return MP4. Some browsers (Firefox) cannot play .mov inline; download it instead.')),
     createSeedField(task, save),
     createPromptExtendField(task, save));
 

@@ -45,13 +45,16 @@ describe("video tasks and refs", () => {
   test("kind defaults to image, is immutable, and video tasks carry videoParams", async () => {
     const image = await h.api("POST", `/api/projects/${pid}/tasks`, { name: "img" });
     expect(image.data.kind).toBe("image");
-    expect(image.data.videoParams).toEqual({ resolution: "720P", duration: 5, aspectRatio: "16:9", audio: false });
+    expect(image.data.videoParams).toEqual({ resolution: "720P", duration: 5, aspectRatio: "16:9", audio: false, taskType: "auto", returnLastFrame: false, outputFormat: "mp4" });
     const tid = await videoTask("v", { videoParams: { duration: 8 } });
     const task = await h.api("GET", `/api/tasks/${tid}`);
     expect(task.data).toMatchObject({ kind: "video", videoParams: { duration: 8, resolution: "720P" } });
     expect((await h.api("PATCH", `/api/tasks/${tid}`, { kind: "image" })).status).toBe(400);
     expect((await h.api("PATCH", `/api/tasks/${tid}`, { models: ["qwen-image-3.0"] })).status).toBe(400);
     expect((await h.api("PATCH", `/api/tasks/${tid}`, { videoParams: { duration: 99 } })).status).toBe(400);
+    expect((await h.api("PATCH", `/api/tasks/${tid}`, { videoParams: { duration: -1, taskType: "edit", outputFormat: "mov", returnLastFrame: true } })).status).toBe(200);
+    expect((await h.api("PATCH", `/api/tasks/${tid}`, { videoParams: { taskType: "remix" } })).status).toBe(400);
+    expect((await h.api("PATCH", `/api/tasks/${tid}`, { videoParams: { outputFormat: "webm" } })).status).toBe(400);
     expect((await h.api("POST", `/api/projects/${pid}/tasks`, { name: "x", kind: "audio" })).status).toBe(400);
   });
 

@@ -38,6 +38,8 @@ export interface ResultVideo {
   height?: number;
   /** Provider location without the signed query string. */
   origin?: string;
+  /** Stored copy of the video's last frame, when the request asked for it (`return_last_frame`). */
+  lastFrameUrl?: string;
   /** Merged in from the ratings table when a run is read; never stored in the result JSON. */
   rating?: "like" | "dislike";
   /** Set on read when the stored file expired (Worker R2 lifecycle); never persisted. */

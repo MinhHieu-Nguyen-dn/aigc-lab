@@ -9,7 +9,7 @@
  * and buffered once for full validation. The Workers Free plan caps request bodies at 100 MB, so
  * videos are limited to 100 MB here (the Bun server allows Aidge's full 200 MB).
  */
-import { MIME_BY_EXT, MAX_VIDEO_UPLOAD_BYTES, avMagicMatches } from "../../../src/server/ref-media-validation.ts";
+import { MIME_BY_EXT, WORKER_MAX_VIDEO_UPLOAD_BYTES, avMagicMatches } from "../../../src/server/ref-media-validation.ts";
 import {
   TRANSLATION_UPLOAD_MAX_BYTES, checkTranslationUpload, parseUploadKind, type TranslationUploadKind,
 } from "../../../src/server/translation-upload-validation.ts";
@@ -21,7 +21,7 @@ import { SNIFF_BYTES, concat, drain, prefixThenReader } from "../store/refs-stre
 
 export const WORKER_TRANSLATION_UPLOAD_MAX_BYTES: Record<TranslationUploadKind, number> = {
   image: TRANSLATION_UPLOAD_MAX_BYTES.image,
-  video: Math.min(TRANSLATION_UPLOAD_MAX_BYTES.video, MAX_VIDEO_UPLOAD_BYTES),
+  video: Math.min(TRANSLATION_UPLOAD_MAX_BYTES.video, WORKER_MAX_VIDEO_UPLOAD_BYTES),
 };
 
 const mb = (bytes: number): string => `${bytes / 1024 / 1024}MB`;
