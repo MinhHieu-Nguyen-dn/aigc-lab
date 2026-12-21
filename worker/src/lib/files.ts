@@ -29,8 +29,11 @@ export async function serveFilesRoute(ctx: WorkerContext, pathname: string, rang
   }
   if (rel.includes("\0") || rel.split("/").some((s) => s === "" || s === "." || s === "..")) return errorResponse(404, "File not found");
   if (!SERVED_ROOTS.some((root) => rel.startsWith(root))) return errorResponse(404, "File not found");
-  const res = await serveR2(ctx.media, assetKey(rel), range);
-  if (res) return res;
+  return (await serveR2(ctx.media, assetKey(rel), range)) ?? expiredAssetResponse(rel);
+}
+
+/** Answer for a stored file whose R2 object is gone: a placeholder image, or 410 for other media. */
+export function expiredAssetResponse(rel: string): Response {
   if (IMAGE_EXT.test(rel)) {
     return new Response(EXPIRED_SVG, { status: 200, headers: { "content-type": "image/svg+xml", "cache-control": "no-store", "x-asset-expired": "1" } });
   }
