@@ -24,7 +24,7 @@ export interface ShareResult {
   modelKey: string; label: string; status: string; apiModel?: string; media: ShareMedia[];
   createdAt?: string; latencyMs?: number; submittedAt?: string; estCost?: number; error?: string;
 }
-export interface ShareGroup { runId: string | null; createdAt: string; inputs: ShareInputs; results: ShareResult[] }
+export interface ShareGroup { runId: string | null; createdAt?: string; inputs: ShareInputs; results: ShareResult[] }
 export interface ShareSnapshot {
   v: 1; taskName: string; kind: "image" | "video"; fields: ShareFields; assets: string[]; groups: ShareGroup[];
 }
@@ -127,7 +127,8 @@ function shareResult(result: ModelResult, ordinal: number, runCreatedAt: string,
     if (result.submittedAt !== undefined) out.submittedAt = result.submittedAt;
   }
   if (fields.cost && result.estCost !== undefined) out.estCost = result.estCost;
-  if (result.status === "error" && result.error) out.error = result.error;
+  // Provider error text can name the backend model, so it follows the model field.
+  if (fields.model && result.status === "error" && result.error) out.error = result.error;
   return out;
 }
 
@@ -142,12 +143,13 @@ export function buildShareSnapshot(task: TaskJson, fields: ShareFields, runs: Se
   if (!runs.length) {
     // Image tasks still carry default video params in TaskJson; they are meaningless there.
     const src: InputSource = task.kind === "video" ? task : { ...task, videoParams: undefined };
-    groups.push({ runId: null, createdAt: task.updatedAt, inputs: shareInputs(src, fields, assets), results: [] });
+    groups.push({ runId: null, ...(fields.timing ? { createdAt: task.updatedAt } : {}), inputs: shareInputs(src, fields, assets), results: [] });
   }
   let ordinal = 0;
   for (const run of [...runs].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     groups.push({
-      runId: run.runId, createdAt: run.createdAt, inputs: shareInputs(run.inputs, fields, assets),
+      // Groups stay ordered by run time; the time itself is shared only with the timing field.
+      runId: run.runId, ...(fields.timing ? { createdAt: run.createdAt } : {}), inputs: shareInputs(run.inputs, fields, assets),
       results: run.results.map((r) => shareResult(r, ++ordinal, run.createdAt, fields, assets)),
     });
   }

@@ -133,6 +133,7 @@ describe("public share view", () => {
     expect(r1).toMatchObject({ modelKey: "r1", label: "Result 1", status: "ok", media: [{ kind: "image", url: `/s/${created.token}/m/0`, width: 1, height: 1 }] });
     expect(r2).toMatchObject({ modelKey: "r2", label: "Result 2", media: [{ kind: "video", url: `/s/${created.token}/m/1`, durationS: 5 }] });
     for (const key of ["apiModel", "latencyMs", "estCost", "createdAt", "submittedAt"]) expect(r1, key).not.toHaveProperty(key);
+    expect(view.groups[0], "group time follows the timing field").not.toHaveProperty("createdAt");
   });
 
   it("includes every selected field, failed results and refs as share URLs", async () => {

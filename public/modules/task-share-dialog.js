@@ -18,6 +18,8 @@ const FIELDS = [
 ];
 const FIELD_LABELS = new Map(FIELDS);
 const COUNTDOWN_MS = 30_000;
+/** Same cap the Worker enforces per link (MAX_SHARED_RESULTS). */
+const MAX_SHARED_RESULTS = 50;
 
 /** Whether this deployment supports share links (the Bun local server reports no such flag). */
 export const taskShareAvailable = () => state.capabilities?.taskShare === true;
@@ -53,7 +55,9 @@ async function copyLink(input) {
 export async function openTaskShareDialog(task) {
   const body = h('div', { class: 'stack share-dialog' }, loadingState());
   let timer = null;
-  openModal({ title: `Chia sẻ "${task.name}"`, content: body, wide: true, onClose: () => clearInterval(timer) });
+  // Esc can close the dialog while a request is in flight: stop before starting the countdown.
+  let closed = false;
+  openModal({ title: `Chia sẻ "${task.name}"`, content: body, wide: true, onClose: () => { closed = true; clearInterval(timer); } });
 
   let runs;
   try {
@@ -62,6 +66,7 @@ export async function openTaskShareDialog(task) {
     clear(body).append(h('p', { class: 'field-note error' }, `Không tải được danh sách kết quả: ${err?.message ?? err}`));
     return;
   }
+  if (closed) return;
 
   const fieldBoxes = FIELDS.map(([key, label]) => ({ key, box: h('input', { type: 'checkbox', checked: true }), label }));
   const picker = createShareResultPicker(runs);
@@ -94,6 +99,10 @@ export async function openTaskShareDialog(task) {
     const results = picker.selected();
     if (!Object.values(fields).some(Boolean) && !results.length) {
       showError('Chọn ít nhất một nội dung hoặc một kết quả để chia sẻ.');
+      return;
+    }
+    if (results.length > MAX_SHARED_RESULTS) {
+      showError(`Mỗi link chia sẻ tối đa ${MAX_SHARED_RESULTS} kết quả (đang chọn ${results.length}).`);
       return;
     }
     showError('');
@@ -154,6 +163,7 @@ export async function openTaskShareDialog(task) {
     }
   }
 
+  if (closed) return;
   timer = setInterval(() => {
     activeList.querySelectorAll('.share-expiry').forEach((el) => { el.textContent = expiryText(el.dataset.expiresAt); });
   }, COUNTDOWN_MS);

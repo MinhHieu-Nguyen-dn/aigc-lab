@@ -79,7 +79,13 @@ async function shareResponse(ctx: WorkerContext, req: Request, url: URL): Promis
 }
 
 export async function serveSharePublic(ctx: WorkerContext, req: Request, url: URL): Promise<Response> {
-  return privateShareHeaders(await shareResponse(ctx, req, url));
+  try {
+    return privateShareHeaders(await shareResponse(ctx, req, url));
+  } catch (err) {
+    // A storage failure gets a plain JSON error instead of the platform error page; nothing about the token leaks.
+    console.error("share route failed", err instanceof Error ? err.message : err);
+    return privateShareHeaders(errorResponse(500, "Share unavailable"));
+  }
 }
 
 /** The viewer shell for `/?share=…`; the token is validated by the viewer's own /s/ fetch. */
