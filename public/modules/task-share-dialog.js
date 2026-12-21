@@ -163,7 +163,6 @@ export async function openTaskShareDialog(task) {
     }
   }
 
-  if (closed) return;
   timer = setInterval(() => {
     activeList.querySelectorAll('.share-expiry').forEach((el) => { el.textContent = expiryText(el.dataset.expiresAt); });
   }, COUNTDOWN_MS);

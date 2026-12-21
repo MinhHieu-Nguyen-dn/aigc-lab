@@ -153,6 +153,17 @@ describe("public share view", () => {
     expect(g.results[1]).toMatchObject({ modelKey: "m2", submittedAt: "2026-12-22T00:00:01.000Z" });
     // A failed result keeps its error; media outside projects/ is never shared.
     expect(g.results[2]).toMatchObject({ status: "error", error: "boom", media: [] });
+    expect(typeof (g as Record<string, unknown>).createdAt).toBe("string");
+  });
+
+  it("drops provider error text when the model field is off", async () => {
+    const cookie = await login();
+    const s = await seedRun(cookie);
+    const created = await createShare(cookie, s.tid, { fields: { ...NO_FIELDS, timing: true }, results: [{ runId: s.rid, modelKey: "m3" }] });
+    const view = await (await publicGet(`/s/${created.token}`)).json() as { groups: Record<string, any>[] };
+    expect(view.groups[0]!.createdAt).toBeTypeOf("string");
+    expect(view.groups[0]!.results[0]).toMatchObject({ label: "Result 1", status: "error" });
+    expect(view.groups[0]!.results[0]).not.toHaveProperty("error");
   });
 
   it("serves an inputs-only link from the task's current state", async () => {
