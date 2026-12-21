@@ -373,6 +373,23 @@ dialog.modal::backdrop { background: rgba(10, 12, 18, .5); }
 .lightbox-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .lightbox-counter { font-weight: 600; font-variant-numeric: tabular-nums; }
 .lightbox-hint { margin: 0; text-align: center; }
+.media-lightbox .lightbox-stage { min-height: 120px; padding: 0 56px; }
+.media-lightbox video.lightbox-media { max-width: 100%; max-height: calc(100vh - 250px); border-radius: 8px; background: #000; }
+.media-lightbox audio.lightbox-media { width: min(520px, 100%); }
+.ref-item .ref-thumb.zoomable { cursor: zoom-in; }
+
+/* ---------- task share dialog ---------- */
+.share-fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.share-field-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; }
+.share-result-list, .share-active-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+.share-result-row { align-items: center; }
+.share-result-row input { margin-top: 0; }
+.share-result-model { font-weight: 600; min-width: 140px; }
+.share-url-row { flex-wrap: nowrap; }
+.share-url { flex: 1; min-width: 0; font-family: var(--mono); }
+.share-active h4 { margin: 0; }
+.share-active-item { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.share-active-meta { gap: 2px; }
 
 .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 2000; max-width: min(420px, calc(100vw - 32px)); }
 .toast {
