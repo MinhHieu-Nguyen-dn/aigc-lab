@@ -89,14 +89,27 @@ of breaking.
   `translationUploadMaxMb`): the picker posts the raw file to
   `POST /api/translation-uploads/image|video?filename=…` (behind the gate), which stores it in
   R2 under `assets/translation-inputs/<uuid>.<ext>` (72-hour lifecycle) and returns a signed
-  link `/shared/<uuid>.<ext>?exp=…&sig=…` on the Worker's own host. That path is the only
-  route that skips the access gate, because Aidge must download it: it serves GET/HEAD for
+  link `/shared/<uuid>.<ext>?exp=…&sig=…` on the Worker's own host. That path skips the
+  access gate (as do task share links, below), because Aidge must download it: it serves GET/HEAD for
   that prefix only, verifies an HMAC-SHA256 of the name and expiry keyed by `ACCESS_PASSWORD`
   (timing-safe, ≤ 72 h), and answers every failure (bad/expired/missing signature, unknown
   object) with a uniform 404. Rotating `ACCESS_PASSWORD` therefore also revokes all issued
   links. Limits on this plan: images ≤ 10 MB, videos ≤ 100 MB (the request-body cap; the Bun
   app allows 200 MB). Videos stream into R2 after a magic-byte check of the first 64 KB;
   content that fails the check leaves no object behind.
+- **Task share links** (`/api/capabilities` → `taskShare: true`, Worker only): the task's
+  "Chia sẻ" dialog posts `POST /api/tasks/:tid/shares` with the chosen fields (prompt, model,
+  params, refs, timing, cost) and up to 50 results. The Worker freezes a snapshot of only those
+  fields into D1 table `task_shares` (migration `0004`), stores the SHA-256 of a 256-bit random
+  token, and returns `https://<host>/?share=<token>` once. Without a cookie, `/?share=` serves the
+  read-only viewer (`public/share-view/`, plus an allowlist of shared modules), and
+  `/s/<token>` / `/s/<token>/m/<n>` serve the snapshot JSON and its media by index, so no
+  internal path leaves the Worker. Links expire 72 h after creation (as do the R2 objects) and
+  `DELETE /api/shares/:id` revokes one at once. Unknown, tampered, revoked and expired tokens
+  all get the same 404; responses are `private, no-store`, `no-referrer`, `noindex`. Every other
+  path, `/?share=` without a value included, still goes through the gate
+  ([worker/src/lib/share-public-route.ts](../worker/src/lib/share-public-route.ts),
+  [worker/src/routes/task-shares.ts](../worker/src/routes/task-shares.ts)).
 - **Access gate.** Sessions are HMAC tokens with a server-side **7-day expiry** (rotating
   `ACCESS_PASSWORD` revokes every session). Failed logins are throttled per IP in D1:
   **10 failures in 15 minutes lock the IP out for 15 minutes**, with the same response as a
