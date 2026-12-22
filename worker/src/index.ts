@@ -1,6 +1,7 @@
 /**
- * Worker entry: HTTPS redirect, the signed /shared/ links for translation inputs (the one public
- * route), then the password gate (covers assets and API alike), then
+ * Worker entry: HTTPS redirect, the public routes (signed /shared/ links for translation inputs,
+ * task share links under /s/, the share viewer at /?share= and its allowlisted static files),
+ * then the password gate (covers assets and API alike), then
  * API routes, /files from R2, the ad canvas, and Workers Static Assets with an index.html SPA
  * fallback only for the client route shapes (shared spa-paths). The scheduled handler (cron)
  * advances async video tasks and unfinished runs.
@@ -22,6 +23,10 @@ import { registerRunRoutes } from "./routes/runs.ts";
 import { registerTranslationRoutes } from "./routes/translations.ts";
 import { registerTranslationUploadRoutes } from "./routes/translation-uploads.ts";
 import { isSharedPath, serveSharedInput } from "./lib/shared-input-route.ts";
+import {
+  isPublicStaticRequest, isSharePublicPath, isShareViewerRequest, servePublicStatic, serveShareViewer, serveSharePublic,
+} from "./lib/share-public-route.ts";
+import { registerTaskShareRoutes } from "./routes/task-shares.ts";
 import { registerRatingsHistoryRoutes } from "./routes/ratings-history.ts";
 import { createCanvasHandler } from "./routes/canvas.ts";
 import { cronTick } from "./cron.ts";
@@ -37,6 +42,7 @@ function buildApiRouter(): Router<WorkerContext> {
   registerTranslationRoutes(router);
   registerTranslationUploadRoutes(router);
   registerRatingsHistoryRoutes(router);
+  registerTaskShareRoutes(router);
   return router;
 }
 
@@ -62,8 +68,11 @@ export default {
     const url = new URL(req.url);
     const redirect = httpsRedirect(url);
     if (redirect) return redirect;
-    // The only route outside the password gate: signed links for Aidge to download an upload.
+    // Outside the password gate: signed links for Aidge to download an upload, and task share links.
     if (isSharedPath(url.pathname)) return withSecurityHeaders(await serveSharedInput(makeContext(env, exec), req, url));
+    if (isSharePublicPath(url.pathname)) return withSecurityHeaders(await serveSharePublic(makeContext(env, exec), req, url));
+    if (isShareViewerRequest(req, url)) return withSecurityHeaders(await serveShareViewer(env, req, url));
+    if (isPublicStaticRequest(req, url)) return withSecurityHeaders(await servePublicStatic(env, req));
     const gated = await gateResponse(req, env, url);
     if (gated) return withSecurityHeaders(gated);
     const ctx = makeContext(env, exec);

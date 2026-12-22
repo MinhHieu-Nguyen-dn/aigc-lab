@@ -1,6 +1,7 @@
 /**
  * Video task @references panel: upload images / videos / audio (button, drop, paste), media
  * thumbnails labelled per media type ("Image 1", "Video 1"…), drag-to-reorder and remove.
+ * Clicking a thumbnail opens the media viewer over all listed references in panel order.
  * Only role "ref" refs are listed; frame refs live in video-frame-slots.js. Reorders send the
  * full contiguous order (references first, then frames) to PUT /api/tasks/:tid/refs/order.
  */
@@ -13,8 +14,9 @@ import { enqueueSerial } from './task-autosave.js';
 import { dragHasFiles } from './ref-upload.js';
 import { uploadVideoRefFiles, mediaFilesFrom, VIDEO_REF_ACCEPT } from './video-ref-upload.js';
 import { renderRefThumb } from './ref-media-thumb.js';
+import { openMediaLightbox, mediaCaption } from './media-lightbox.js';
 import { createReorderDragState, bindReorderDrag } from './ref-reorder-drag.js';
-import { promptRefs, refRole, mediaNumbering } from './video-mode-detection.js';
+import { promptRefs, refRole, refMedia, mediaNumbering } from './video-mode-detection.js';
 
 /** The panel of the currently mounted video task receives pasted media files. */
 let activePanel = null;
@@ -38,6 +40,9 @@ export function createVideoRefsPanel({ task, reloadRefs, onRefsChanged, onRefRem
   const status = h('span', { class: 'muted small' });
   const list = h('ol', { class: 'ref-list' });
   const drag = createReorderDragState();
+  // Some browsers still deliver a click right after a drag ends; ignore it so a reorder never opens the viewer.
+  const CLICK_AFTER_DRAG_MS = 300;
+  let lastDragEndAt = 0;
   const el = h('section', { class: 'ref-panel', 'aria-label': 'References' },
     h('div', { class: 'row between' },
       h('div', {}, h('span', { class: 'field-label' }, '@References'), ' ', status),
@@ -105,16 +110,32 @@ export function createVideoRefsPanel({ task, reloadRefs, onRefsChanged, onRefRem
     } catch (err) { reportError(err, 'Could not remove reference'); }
   }
 
+  /** Open the viewer over the listed references (panel order), starting at `refId`. */
+  function preview(refId) {
+    if (Date.now() - lastDragEndAt < CLICK_AFTER_DRAG_MS) return;
+    const refs = promptRefs(task.refs).filter((r) => r.url);
+    const numbering = mediaNumbering(task.refs);
+    const items = refs.map((r) => ({
+      url: r.url, kind: refMedia(r), filename: r.filename,
+      title: numbering.get(r.id)?.label ?? 'Reference', caption: mediaCaption(r.filename, r.bytes),
+    }));
+    openMediaLightbox({ items, index: Math.max(refs.findIndex((r) => r.id === refId), 0) });
+  }
+
   function renderItem(ref, label) {
     const li = h('li', { class: 'ref-item', draggable: true, dataset: { refId: ref.id }, title: ref.filename },
       h('span', { class: 'ref-number' }, label),
-      renderRefThumb(ref, { class: 'ref-thumb', alt: label, draggable: false }),
+      renderRefThumb(ref, {
+        class: 'ref-thumb zoomable', alt: label, draggable: false, title: 'Click to preview',
+        onClick: () => preview(ref.id),
+      }),
       h('span', { class: 'ref-name small' }, ref.filename),
       h('span', { class: 'ref-size muted small' }, formatBytes(ref.bytes)),
       h('button', {
         type: 'button', class: 'icon-btn ref-remove', 'aria-label': `Remove ${label}`,
         onClick: () => remove(ref, label),
       }, '×'));
+    li.addEventListener('dragend', () => { lastDragEndAt = Date.now(); });
     bindReorderDrag(li, ref.id, {
       list, drag, getIds: () => promptRefs(task.refs).map((r) => r.id), onReorder: (ids) => void applyOrder(ids),
     });
