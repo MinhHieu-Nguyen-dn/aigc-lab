@@ -110,6 +110,16 @@ of breaking.
   path, `/?share=` without a value included, still goes through the gate
   ([worker/src/lib/share-public-route.ts](../worker/src/lib/share-public-route.ts),
   [worker/src/routes/task-shares.ts](../worker/src/routes/task-shares.ts)).
+- **Project share links** (`projectShare: true`, Worker only): the project header's "Chia sẻ"
+  dialog posts `POST /api/projects/:pid/shares` with up to 20 tasks. Each task has its own field
+  choice and up to 50 results, with at most 200 results per link. The snapshot (version 2: project
+  name plus one section per task) goes into D1 table `project_shares` (migration `0005`) under
+  the same token, 72 h expiry and 404 rules as task links, and is served at the same
+  `/?share=` and `/s/<token>` paths. The viewer shows a task sidebar, which becomes a dropdown
+  below 900 px. `GET /api/projects/:pid/shares` lists active links without tokens, and
+  `DELETE /api/shares/:id` revokes either kind. Creating a link uses a fixed number of D1 queries
+  whatever the task count, to stay within the free plan's per-request limits
+  ([worker/src/routes/project-shares.ts](../worker/src/routes/project-shares.ts)).
 - **Access gate.** Sessions are HMAC tokens with a server-side **7-day expiry** (rotating
   `ACCESS_PASSWORD` revokes every session). Failed logins are throttled per IP in D1:
   **10 failures in 15 minutes lock the IP out for 15 minutes**, with the same response as a

@@ -9,6 +9,7 @@ import { createConnectionSettingsForm, readConnection } from './connection-setti
 import { renderTaskTabs } from './sidebar-and-task-tabs.js';
 import { mountTaskWorkspace } from './task-workspace.js';
 import { createProject, createTask, renameProject, deleteProject } from './navigation-controller.js';
+import { openProjectShareDialog, projectShareAvailable } from './project-share-dialog.js';
 
 /** Project override panel stays open across re-renders of the same project. */
 let credsOpenFor = null;
@@ -51,6 +52,9 @@ export function mountProjectView(main) {
     h('header', { class: 'project-header row between' },
       h('div', { class: 'row' }, h('h1', {}, project.name), badge),
       h('div', { class: 'row' },
+        projectShareAvailable()
+          ? button('Chia sẻ', () => void openProjectShareDialog(project), { variant: 'ghost', title: 'Tạo link chỉ đọc cho nhiều task của project' })
+          : null,
         button('Credentials', toggleCreds, { variant: 'ghost', title: 'Use Global credentials or set a project override' }),
         button('Rename', () => renameProject(project.id), { variant: 'ghost' }),
         button('Delete', () => deleteProject(project.id), { variant: 'ghost danger' }))),

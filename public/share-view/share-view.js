@@ -1,14 +1,14 @@
 /**
- * Public read-only viewer of a shared task snapshot (opened as "/?share=<token>").
+ * Public read-only viewer of a shared task or project snapshot (opened as "/?share=<token>").
  * Fetches GET /s/<token> and renders a header (task name, "Chỉ xem", expiry) above two
- * independently scrolling halves: inputs on the left, results on the right. Any missing,
+ * independently scrolling halves: inputs on the left, results on the right. A project link (v2)
+ * adds a task sidebar (a dropdown on narrow screens) that switches those halves. Any missing,
  * revoked or expired token shows a single "link no longer valid" message.
  * Loads only /share-view/* and the few shared modules the deployment serves publicly.
  */
 import { h, clear } from '../modules/dom-helpers.js';
-import { formatDateTime } from '../modules/format-helpers.js';
-import { renderInputPane } from './share-view-input-pane.js';
-import { renderResultPane } from './share-view-result-pane.js';
+import { kindBadge, shareHeader, taskPanes } from './share-view-task-panes.js';
+import { renderProjectSnapshot } from './share-view-project.js';
 
 const INVALID_MESSAGE = 'Link không còn hiệu lực hoặc đã hết hạn.';
 const root = document.getElementById('share-root');
@@ -29,29 +29,18 @@ async function fetchSnapshot(token) {
   });
   if (!res.ok) return null;
   const data = await res.json().catch(() => null);
-  return data && typeof data === 'object' && Array.isArray(data.groups) ? data : null;
+  if (!data || typeof data !== 'object') return null;
+  return Array.isArray(data.groups) || (data.v === 2 && Array.isArray(data.tasks)) ? data : null;
 }
 
 function renderSnapshot(snapshot) {
+  if (snapshot.v === 2) {
+    renderProjectSnapshot(root, snapshot);
+    return;
+  }
   const name = String(snapshot.taskName ?? 'Task');
   document.title = `${name} · Chỉ xem`;
-  const groups = snapshot.groups;
-  const kindLabel = snapshot.kind === 'video' ? 'Video task' : snapshot.kind === 'image' ? 'Image task' : null;
-  clear(root).append(
-    h('header', { class: 'share-header' },
-      h('div', { class: 'row' },
-        h('img', { class: 'brand-mark', src: '/favicon.svg', alt: '', width: 24, height: 24 }),
-        h('h1', {}, name),
-        kindLabel ? h('span', { class: `badge kind-badge kind-${snapshot.kind}` }, kindLabel) : null,
-        h('span', { class: 'badge share-readonly' }, 'Chỉ xem')),
-      snapshot.expiresAt ? h('span', { class: 'muted small' }, `Hết hạn: ${formatDateTime(snapshot.expiresAt)}`) : null),
-    h('main', { class: 'share-panes' },
-      h('section', { class: 'share-pane', 'aria-label': 'Input' },
-        h('h2', { class: 'share-pane-title' }, 'Input'),
-        groups.length ? renderInputPane(groups) : h('p', { class: 'muted' }, 'Không có dữ liệu.')),
-      h('section', { class: 'share-pane', 'aria-label': 'Kết quả' },
-        h('h2', { class: 'share-pane-title' }, 'Kết quả'),
-        groups.length ? renderResultPane(groups) : h('p', { class: 'muted' }, 'Không có dữ liệu.'))));
+  clear(root).append(shareHeader(name, kindBadge(snapshot.kind), snapshot.expiresAt), taskPanes(snapshot.groups));
 }
 
 async function boot() {

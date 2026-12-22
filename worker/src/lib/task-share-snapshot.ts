@@ -25,9 +25,9 @@ export interface ShareResult {
   createdAt?: string; latencyMs?: number; submittedAt?: string; estCost?: number; error?: string;
 }
 export interface ShareGroup { runId: string | null; createdAt?: string; inputs: ShareInputs; results: ShareResult[] }
-export interface ShareSnapshot {
-  v: 1; taskName: string; kind: "image" | "video"; fields: ShareFields; assets: string[]; groups: ShareGroup[];
-}
+/** One task's part of a link: its name, kind, the fields chosen for it and its groups. */
+export interface ShareTaskSection { taskName: string; kind: "image" | "video"; fields: ShareFields; groups: ShareGroup[] }
+export interface ShareSnapshot extends ShareTaskSection { v: 1; assets: string[] }
 
 /** One selected run with its selected results, already verified to belong to the task. */
 export interface SelectedRun { runId: string; createdAt: string; inputs: RunInputs; results: ModelResult[] }
@@ -50,7 +50,7 @@ export function relPathFromFileUrl(url: string | undefined): string | null {
 }
 
 /** Dedupes rel paths into the snapshot's asset table and hands back stable indexes. */
-class AssetTable {
+export class AssetTable {
   readonly paths: string[] = [];
   private readonly index = new Map<string, number>();
   add(url: string | undefined): number | null {
@@ -135,10 +135,10 @@ function shareResult(result: ModelResult, ordinal: number, runCreatedAt: string,
 /**
  * Groups follow run creation order. With no result selected, the selected input fields come
  * from the task's current state as a single group (runId null) so an inputs-only link still
- * shows what was chosen.
+ * shows what was chosen. Media go into the given asset table, which a project link shares
+ * across all its tasks.
  */
-export function buildShareSnapshot(task: TaskJson, fields: ShareFields, runs: SelectedRun[]): ShareSnapshot {
-  const assets = new AssetTable();
+export function buildTaskSection(task: TaskJson, fields: ShareFields, runs: SelectedRun[], assets: AssetTable): ShareTaskSection {
   const groups: ShareGroup[] = [];
   if (!runs.length) {
     // Image tasks still carry default video params in TaskJson; they are meaningless there.
@@ -153,5 +153,15 @@ export function buildShareSnapshot(task: TaskJson, fields: ShareFields, runs: Se
       results: run.results.map((r) => shareResult(r, ++ordinal, run.createdAt, fields, assets)),
     });
   }
-  return { v: 1, taskName: task.name, kind: task.kind, fields, assets: assets.paths, groups };
+  return { taskName: task.name, kind: task.kind, fields, groups };
 }
+
+export function buildShareSnapshot(task: TaskJson, fields: ShareFields, runs: SelectedRun[]): ShareSnapshot {
+  const assets = new AssetTable();
+  const section = buildTaskSection(task, fields, runs, assets);
+  return { v: 1, ...section, assets: assets.paths };
+}
+
+/** A project link: one section per shared task, all media in one asset table. */
+export interface ProjectShareSnapshot { v: 2; projectName: string; assets: string[]; tasks: ShareTaskSection[] }
+export type AnyShareSnapshot = ShareSnapshot | ProjectShareSnapshot;

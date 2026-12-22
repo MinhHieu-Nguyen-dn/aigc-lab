@@ -50,3 +50,27 @@ body.share-view { height: 100vh; overflow: hidden; }
   .share-pane { overflow: visible; }
   .share-pane + .share-pane { border-left: 0; border-top: 1px solid var(--border); }
 }
+
+/* Project link: task sidebar beside the two halves; a dropdown replaces it on narrow screens. */
+.share-project { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px 1fr; }
+.share-task-nav { min-height: 0; overflow-y: auto; padding: 12px; border-right: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
+.share-task-link {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; text-align: left;
+  border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; color: inherit; cursor: pointer;
+}
+.share-task-link:hover { background: var(--surface-2); }
+.share-task-link.active { background: var(--accent-soft); border-color: var(--accent); }
+.share-task-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.share-task-link-name { font-weight: 600; word-break: break-word; }
+.share-task-picker { display: none; }
+.share-project-content { min-height: 0; display: flex; flex-direction: column; }
+.share-project-content .share-panes { flex: 1; }
+.share-task-bar { flex: none; padding: 10px 20px; border-bottom: 1px solid var(--border); gap: 8px; }
+.share-task-bar h2 { font-size: 1rem; word-break: break-word; margin: 0; }
+
+@media (max-width: 900px) {
+  .share-project { grid-template-columns: 1fr; }
+  .share-task-nav { display: none; }
+  .share-task-picker { display: block; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .share-task-select { width: 100%; }
+}
