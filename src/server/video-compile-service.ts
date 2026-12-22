@@ -38,7 +38,7 @@ export function compileVideoTask(ctx: AppContext, tid: string, requestedModels?:
   // Re-validate stored params so a stale row can never produce an invalid request.
   const seed = validateSeed(task.seed);
   const videoParams = parseStoredVideoParams(JSON.stringify(task.videoParams));
-  const mode = detectVideoMode(task.refs);
+  const mode = detectVideoMode(task.refs, videoParams.taskType);
   // Default templates: validates chips and gives the stored, model-neutral compiled text.
   const compiledText = compileVideoPrompt(task.prompt, task.refs);
   if (!compiledText.trim()) throw new HttpError(400, "Prompt is empty");

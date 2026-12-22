@@ -43,7 +43,7 @@ export async function compileVideoTask(ctx: WorkerContext, tid: string, requeste
   const models = keys.map((k) => catalog.models.find((m) => m.key === k)!);
   const seed = validateSeed(task.seed);
   const videoParams = parseStoredVideoParams(JSON.stringify(task.videoParams));
-  const mode = detectVideoMode(task.refs);
+  const mode = detectVideoMode(task.refs, videoParams.taskType);
   const compiledText = compileVideoPrompt(task.prompt, task.refs);
   if (!compiledText.trim()) throw new HttpError(400, "Prompt is empty");
   const inputs: RunInputs = {

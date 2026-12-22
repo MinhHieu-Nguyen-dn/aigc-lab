@@ -52,7 +52,7 @@ export function startVideoRun(ctx: AppContext, tid: string, requestedModels?: un
   const resolver = new VideoMediaResolver(sources, auth.endpoint, auth.apiKey, ctx.videoPolling.abort.signal);
   const job: VideoRunJob = { ctx, runId, auth, genInputs: compiled.genInputs, resolver };
   for (const model of runnable) {
-    acquireSlot(ctx, model.family, resultKey(runId, model.key), () => trackVideoWork(ctx, runId, model.key, () => submitModel(job, model)));
+    acquireSlot(ctx, model, resultKey(runId, model.key), () => trackVideoWork(ctx, runId, model.key, () => submitModel(job, model)));
   }
   return getRun(ctx, runId);
 }

@@ -5,7 +5,7 @@
  */
 import { HttpError, json, readJsonBody } from "../lib/http.ts";
 import type { Router } from "../../../src/server/router.ts";
-import { parseRole, MAX_IMAGE_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_BYTES } from "../../../src/server/ref-media-validation.ts";
+import { parseRole, MAX_IMAGE_UPLOAD_BYTES, WORKER_MAX_VIDEO_UPLOAD_BYTES } from "../../../src/server/ref-media-validation.ts";
 import type { WorkerContext } from "../context.ts";
 import { getTask } from "../store/projects.ts";
 import { addRef, deleteRef, reorderRefs } from "../store/refs.ts";
@@ -17,7 +17,7 @@ export function registerRefRoutes(router: Router<WorkerContext>): void {
       try {
         const task = await getTask(ctx, p.tid!);
         const declared = Number(req.headers.get("content-length") ?? 0);
-        const [limit, noun] = task.kind === "video" ? [MAX_VIDEO_UPLOAD_BYTES, "Reference file"] : [MAX_IMAGE_UPLOAD_BYTES, "Reference image"];
+        const [limit, noun] = task.kind === "video" ? [WORKER_MAX_VIDEO_UPLOAD_BYTES, "Reference file"] : [MAX_IMAGE_UPLOAD_BYTES, "Reference image"];
         if (declared > limit + 1024 * 1024) throw new HttpError(413, `${noun} exceeds ${limit / 1024 / 1024}MB`);
         if (!/^multipart\/form-data\b/i.test(req.headers.get("content-type") ?? "")) {
           // Raw-body mode: the file IS the body; filename and role ride in the query string.

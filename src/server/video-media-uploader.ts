@@ -1,5 +1,6 @@
 /**
- * Turns stored references into URLs a video model accepts. Wan takes images as base64 data URIs;
+ * Turns stored references into URLs a video model accepts. Wan takes images as base64 data URIs
+ * (models taking more than MAX_INLINE_IMAGE_REFS images, like HappyWan, upload them instead);
  * every other ref (all PixVerse/Vidu media, Wan video/audio) goes through DashScope's temporary
  * upload: `getPolicy` (Bearer key) on the saved endpoint's origin, a multipart POST to the returned
  * OSS `upload_host` (no key sent there), then `oss://<key>` in the request plus the
@@ -13,6 +14,7 @@ import { extname } from "node:path";
 import { fetchPolicy, policyOrigins, DEFAULT_UPLOAD_ORIGIN, type UploadPolicy } from "./upload-policy.ts";
 
 export { fetchPolicy, policyOrigins, DEFAULT_UPLOAD_ORIGIN, type UploadPolicy } from "./upload-policy.ts";
+import { inlinesImageRefs } from "./video-catalog-optional-fields.ts";
 import type { VideoCatalogModel } from "./video-catalog-store.ts";
 import type { VideoInputRef } from "./video-payload-builder.ts";
 import type { RunRefSource } from "./video-run-input-snapshot.ts";
@@ -60,7 +62,7 @@ export class VideoMediaResolver {
   }
 
   private urlFor(model: VideoCatalogModel, apiModel: string, ref: VideoInputRef): Promise<string> {
-    const inline = model.family === "wan" && ref.media === "image";
+    const inline = inlinesImageRefs(model) && ref.media === "image";
     const cacheKey = inline ? `${ref.id}|inline` : `${ref.id}|${apiModel}`;
     let pending = this.cache.get(cacheKey);
     if (!pending) {

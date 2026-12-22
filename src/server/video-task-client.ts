@@ -123,13 +123,15 @@ export interface TaskOutput {
   taskId?: string;
   status: string;
   videoUrl?: string;
+  /** Signed URL of the final frame when the request set `return_last_frame` (HappyWan). */
+  lastFrameUrl?: string;
   code?: string;
   message?: string;
   submitTime?: string;
   endTime?: string;
 }
 
-/** Reads `output.{task_id, task_status, video_url, code, message, submit_time, end_time}`. */
+/** Reads `output.{task_id, task_status, video_url, last_frame_url, code, message, submit_time, end_time}`. */
 export function taskOutput(data: Record<string, unknown> | undefined): TaskOutput {
   const output = isRecord(data?.output) ? data.output : {};
   const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
@@ -137,6 +139,7 @@ export function taskOutput(data: Record<string, unknown> | undefined): TaskOutpu
     taskId: str(output.task_id),
     status: (str(output.task_status) ?? "").toUpperCase(),
     videoUrl: str(output.video_url),
+    lastFrameUrl: str(output.last_frame_url),
     code: str(output.code),
     message: str(output.message),
     submitTime: str(output.submit_time),

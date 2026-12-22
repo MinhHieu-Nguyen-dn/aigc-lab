@@ -13,7 +13,7 @@ export function registerRefRoutes(router: Router): void {
     .add("POST", "/api/tasks/:tid/refs", async (req, p, ctx) => {
       const task = getTask(ctx, p.tid);
       const declared = Number(req.headers.get("content-length") ?? 0);
-      // Video tasks accept video files up to 100MB; per-media caps are enforced again on the parsed file.
+      // Video tasks accept video files up to MAX_VIDEO_UPLOAD_BYTES; per-media caps are enforced again on the parsed file.
       const [limit, noun] = task.kind === "video" ? [MAX_VIDEO_UPLOAD_BYTES, "Reference file"] : [MAX_IMAGE_UPLOAD_BYTES, "Reference image"];
       if (declared > limit + 1024 * 1024) throw new HttpError(413, `${noun} exceeds ${limit / 1024 / 1024}MB`);
       let form: FormData;

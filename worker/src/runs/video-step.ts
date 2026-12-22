@@ -1,5 +1,5 @@
 /**
- * Advances ONE video result: pending -> atomic family-slot claim, resolve refs (data URI or
+ * Advances ONE video result: pending -> atomic queue-slot claim, resolve refs (data URI or
  * streamed oss:// upload) and submit the async task; running -> query the task, and on
  * SUCCEEDED stream the MP4 into R2. A submit answered with 429/5xx returns to pending with a
  * backoff. Running without a task id under an expired lease is recovered as interrupted,
@@ -8,13 +8,15 @@
  */
 import type { ModelResult } from "../../../src/server/run-store.ts";
 import type { VideoCatalogModel } from "../../../src/server/video-catalog-store.ts";
-import { FAMILY_CONCURRENCY } from "../../../src/server/video-family-gate.ts";
+import { concurrencyGroupOf, concurrencyLimitOf } from "../../../src/server/video-family-gate.ts";
 import { abbreviatedRefUrl, buildVideoBody, type VideoInputRef } from "../../../src/server/video-payload-builder.ts";
 import { createVideoTask, describeVideoRequest, queryVideoTask, submitErrorMessage, submitRetryDelayMs, taskOutput, type TaskOutput } from "../../../src/server/video-task-client.ts";
-import { estimateVideoCost, outputSeconds } from "../../../src/server/video-cost-estimate.ts";
+import { estimateVideoCost, outputSeconds, requestedSecondsFor } from "../../../src/server/video-cost-estimate.ts";
 import { originOf } from "../lib/http.ts";
 import { assetKey } from "../lib/r2.ts";
-import { downloadVideo } from "./video-download.ts";import { fileUrlFor } from "../lib/files.ts";
+import { resultFileExt } from "../../../src/server/video-output-format.ts";
+import { downloadLastFrame, downloadVideo } from "./video-download.ts";
+import { fileUrlFor } from "../lib/files.ts";
 import type { WorkerContext } from "../context.ts";
 import { modelStudioAuth, type ModelStudioAuth } from "../context.ts";
 import { getVideoCatalog } from "../store/catalog.ts";
@@ -22,6 +24,7 @@ import { claimVideoSubmit, findRunResult, markResultInterrupted, markRunDoneIfFi
 import { runPrefix, snapshotDataUri, type SnapshotRef } from "./snapshot.ts";
 import { uploadSnapshotToOss } from "./oss-upload.ts";
 import { fetchPolicy, type UploadPolicy } from "../../../src/server/upload-policy.ts";
+import { inlinesImageRefs } from "../../../src/server/video-catalog-optional-fields.ts";
 
 const MAX_VIDEO_TASK_AGE_MS = 24 * 60 * 60_000;
 const VIDEO_POLL_GIVE_UP_MS = 30 * 60_000;
@@ -34,7 +37,7 @@ function snapshotFor(prefix: string, ref: VideoInputRef): SnapshotRef {
 
 async function resolveUrls(ctx: WorkerContext, auth: ModelStudioAuth, model: VideoCatalogModel, apiModel: string, prefix: string, refs: VideoInputRef[]): Promise<{ urls: Map<string, string>; ossResolve: boolean }> {
   const urls = new Map<string, string>();
-  const isWanImage = (ref: VideoInputRef) => model.family === "wan" && ref.media === "image";
+  const isWanImage = (ref: VideoInputRef) => inlinesImageRefs(model) && ref.media === "image";
   // One policy fetch for the whole submit instead of one per ref (subrequest budget).
   let policy: UploadPolicy | undefined;
   if (refs.some((ref) => !isWanImage(ref))) {
@@ -69,11 +72,13 @@ async function submitVideo(ctx: WorkerContext, runId: string, modelKey: string, 
     await markRunDoneIfFinished(ctx, runId);
     return;
   }
-  // A model deleted while queued still has to count against its family's slots.
-  const familyKeys = [...new Set([modelKey, ...models.filter((m) => m.family === model.family).map((m) => m.key)])];
-  // Atomic claim: the family concurrency check and pending -> running happen in one D1
+  // A model deleted while queued still has to count against its queue's slots. The queue is the
+  // model's concurrency group (HappyWan models share one) or else its provider family.
+  const group = concurrencyGroupOf(model);
+  const groupKeys = [...new Set([modelKey, ...models.filter((m) => concurrencyGroupOf(m) === group).map((m) => m.key)])];
+  // Atomic claim: the queue concurrency check and pending -> running happen in one D1
   // statement, so a client step and the cron tick cannot both take the last slot.
-  if (!(await claimVideoSubmit(ctx, runId, modelKey, familyKeys, FAMILY_CONCURRENCY[model.family], leaseToken))) return; // retry next tick
+  if (!(await claimVideoSubmit(ctx, runId, modelKey, groupKeys, concurrencyLimitOf(model), leaseToken))) return; // retry next tick
   const genInputs = found.inputs as import("../../../src/server/video-payload-builder.ts").VideoGenerationInputs;
   const prefix = runPrefix(found.projectId, found.taskId, runId);
   let result: ModelResult = { ...found.result, status: "running", submitRetry: undefined };
@@ -175,26 +180,39 @@ async function completeVideo(ctx: WorkerContext, runId: string, found: NonNullab
     return;
   }
   if (!(await runExists(ctx, runId))) return;
-  const rel = `${runPrefix(found.projectId, found.taskId, runId)}${base.modelKey}-0.mp4`;
+  const models = (await getVideoCatalog(ctx)).models;
+  const model = (base.modelSpec as VideoCatalogModel | undefined) ?? models.find((m) => m.key === base.modelKey);
+  const params = found.inputs.videoParams;
+  const ext = resultFileExt(base.payload as { parameters?: Record<string, unknown> } | null, params, model);
+  const prefix = runPrefix(found.projectId, found.taskId, runId);
+  const rel = `${prefix}${base.modelKey}-0.${ext}`;
   const dlStart = performance.now();
   let bytes: number;
   try {
-    bytes = await downloadVideo(ctx, out.videoUrl, rel);
+    bytes = await downloadVideo(ctx, out.videoUrl, rel, ext);
   } catch (err) {
     await saveResult(ctx, runId, { ...base, status: "error", error: `Generated but could not download the video: ${(err as Error).message}` }, leaseToken);
     await markRunDoneIfFinished(ctx, runId);
     return;
   }
-  const models = (await getVideoCatalog(ctx)).models;
-  const model = (base.modelSpec as VideoCatalogModel | undefined) ?? models.find((m) => m.key === base.modelKey);
-  const params = found.inputs.videoParams;
-  const durationSec = outputSeconds(usage, model?.family) ?? params?.duration;
+  // The last frame is a bonus: a failed download leaves the video result successful.
+  const lastFrameRel = out.lastFrameUrl
+    ? await downloadLastFrame(ctx, out.lastFrameUrl, `${prefix}${base.modelKey}-last`).catch((err) => {
+      console.warn(`Last frame download failed for run ${runId}: ${(err as Error).message}`);
+      return undefined;
+    })
+    : undefined;
+  const requested = requestedSecondsFor(params, base.mode);
+  const durationSec = outputSeconds(usage, model?.family) ?? requested;
   const estCost = model && params
-    ? estimateVideoCost({ model, catalog: models, resolution: params.resolution, audio: params.audio, requestedSeconds: params.duration, usage })
+    ? estimateVideoCost({ model, catalog: models, resolution: params.resolution, audio: params.audio, requestedSeconds: requested ?? 0, usage })
     : undefined;
   await saveResult(ctx, runId, {
     ...base, status: "ok", downloadMs: Math.round(performance.now() - dlStart),
-    videos: [{ url: fileUrlFor(rel), bytes, ...(durationSec !== undefined ? { durationSec } : {}), origin: originOf(out.videoUrl) }],
+    videos: [{
+      url: fileUrlFor(rel), bytes, ...(durationSec !== undefined ? { durationSec } : {}), origin: originOf(out.videoUrl),
+      ...(lastFrameRel ? { lastFrameUrl: fileUrlFor(lastFrameRel) } : {}),
+    }],
     ...(estCost !== undefined ? { estCost } : {}),
   }, leaseToken);
   await markRunDoneIfFinished(ctx, runId);

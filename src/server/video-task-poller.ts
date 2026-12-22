@@ -1,6 +1,7 @@
 /**
  * Polls submitted Model Studio video tasks (`GET /api/v1/tasks/{id}`) every `ctx.videoPolling.intervalMs`
- * until SUCCEEDED (MP4 downloaded to `runs/<runId>/<modelKey>-0.mp4`) or FAILED / CANCELED / UNKNOWN.
+ * until SUCCEEDED (video downloaded to `runs/<runId>/<modelKey>-0.mp4|mov`, plus `<modelKey>-last.<ext>` when the
+ * last frame was requested) or FAILED / CANCELED / UNKNOWN.
  * Transient failures (network, 429, 5xx, missing key, unreadable credentials, and 401/403 because a
  * rotated or mistyped key can be fixed in settings while the task keeps running upstream) are retried
  * for up to 30 minutes; a task older than 24 hours (upstream task ids expire then) fails with a timeout.
@@ -14,10 +15,11 @@ import { originOf } from "./http-utils.ts";
 import { loadAuth, resolveEffective } from "./model-studio-auth-store.ts";
 import { fileUrl, runDir } from "./paths.ts";
 import { findRunResult, markRunDoneIfFinished, runExists, saveResult, type ModelResult, type RunInputs, type ResumableVideoResult } from "./run-store.ts";
-import { downloadToFile } from "./translation-file-download.ts";
+import { downloadImageFile, downloadToFile } from "./translation-file-download.ts";
 import { getVideoCatalog } from "./video-catalog-store.ts";
-import { estimateVideoCost, outputSeconds } from "./video-cost-estimate.ts";
-import { holdSlot, releaseSlot } from "./video-family-gate.ts";
+import { estimateVideoCost, outputSeconds, requestedSecondsFor } from "./video-cost-estimate.ts";
+import { concurrencyGroupOf, holdSlot, releaseSlot } from "./video-family-gate.ts";
+import { looksLikeVideoContainer, resultFileExt } from "./video-output-format.ts";
 import { queryVideoTask, taskOutput, type TaskOutput } from "./video-task-client.ts";
 
 export const DEFAULT_VIDEO_POLL_INTERVAL_MS = 15_000;
@@ -88,18 +90,33 @@ function latencyFrom(result: ModelResult, out: TaskOutput): number | undefined {
   return Number.isFinite(submitted) ? Date.now() - submitted : undefined;
 }
 
+/** The last frame is a bonus: a failed download is logged and the video result still succeeds. */
+async function downloadLastFrame(ctx: AppContext, url: string, dir: string, modelKey: string): Promise<string | undefined> {
+  try {
+    return fileUrl(ctx.imagesDir, await downloadImageFile(url, dir, `${modelKey}-last`));
+  } catch (err) {
+    console.warn(`[video] last frame of ${modelKey} not downloaded: ${(err as Error).message}`);
+    return undefined;
+  }
+}
+
 async function completeVideo(ctx: AppContext, runId: string, found: { result: ModelResult; inputs: RunInputs; taskId: string; projectId: string }, out: TaskOutput, usage: unknown): Promise<void> {
   const base: ModelResult = { ...found.result, taskStatus: out.status, usage, latencyMs: latencyFrom(found.result, out) };
   if (!out.videoUrl) return finishResult(ctx, runId, { ...base, status: "error", error: "Task succeeded but returned no video_url" });
   // The task/project may have been deleted meanwhile; do not recreate its folder.
   if (!runExists(ctx, runId)) return releaseSlot(ctx, resultKey(runId, base.modelKey));
-  const dest = join(runDir(ctx.imagesDir, found.projectId, found.taskId, runId), `${base.modelKey}-0.mp4`);
+  const params = found.inputs.videoParams;
+  const catalog = getVideoCatalog(ctx.db).models;
+  const model = catalog.find((m) => m.key === base.modelKey);
+  const ext = resultFileExt(found.result.payload as { parameters?: Record<string, unknown> } | null, params, model);
+  const dir = runDir(ctx.imagesDir, found.projectId, found.taskId, runId);
+  const dest = join(dir, `${base.modelKey}-0.${ext}`);
   const dlStart = performance.now();
   let bytes: number;
   try {
     ({ bytes } = await downloadToFile(out.videoUrl, dest, VIDEO_DOWNLOAD_LIMIT, VIDEO_DOWNLOAD_TIMEOUT_MS, ctx.videoPolling.abort.signal));
     const head = new Uint8Array(await Bun.file(dest).slice(0, 12).arrayBuffer());
-    if (String.fromCharCode(...head.subarray(4, 8)) !== "ftyp") throw new Error("Downloaded file is not an MP4 video");
+    if (!looksLikeVideoContainer(head, ext)) throw new Error(`Downloaded file is not an ${ext.toUpperCase()} video`);
   } catch (err) {
     rmSync(dest, { force: true });
     // Aborted by app stop: the task keeps its id and the next start polls and downloads it again.
@@ -111,16 +128,18 @@ async function completeVideo(ctx: AppContext, runId: string, found: { result: Mo
     rmSync(dirname(dest), { recursive: true, force: true });
     return releaseSlot(ctx, resultKey(runId, base.modelKey));
   }
-  const params = found.inputs.videoParams;
-  const catalog = getVideoCatalog(ctx.db).models;
-  const model = catalog.find((m) => m.key === base.modelKey);
-  const durationSec = outputSeconds(usage, model?.family) ?? params?.duration;
+  const lastFrameUrl = out.lastFrameUrl ? await downloadLastFrame(ctx, out.lastFrameUrl, dir, base.modelKey) : undefined;
+  const requested = requestedSecondsFor(params, base.mode);
+  const durationSec = outputSeconds(usage, model?.family) ?? requested;
   const estCost = model && params
-    ? estimateVideoCost({ model, catalog, resolution: params.resolution, audio: params.audio, requestedSeconds: params.duration, usage })
+    ? estimateVideoCost({ model, catalog, resolution: params.resolution, audio: params.audio, requestedSeconds: requested ?? 0, usage })
     : undefined;
   finishResult(ctx, runId, {
     ...base, status: "ok", downloadMs: Math.round(performance.now() - dlStart),
-    videos: [{ url: fileUrl(ctx.imagesDir, dest), bytes, ...(durationSec !== undefined ? { durationSec } : {}), origin: originOf(out.videoUrl) }],
+    videos: [{
+      url: fileUrl(ctx.imagesDir, dest), bytes, ...(durationSec !== undefined ? { durationSec } : {}), origin: originOf(out.videoUrl),
+      ...(lastFrameUrl ? { lastFrameUrl } : {}),
+    }],
     ...(estCost !== undefined ? { estCost } : {}),
   });
 }
@@ -163,7 +182,8 @@ export async function pollVideoTask(ctx: AppContext, runId: string, modelKey: st
 export function resumeVideoPolling(ctx: AppContext, resumable: ResumableVideoResult[]): void {
   const models = getVideoCatalog(ctx.db).models;
   for (const { runId, modelKey } of resumable) {
-    holdSlot(ctx, models.find((m) => m.key === modelKey)?.family ?? "wan", resultKey(runId, modelKey));
+    const model = models.find((m) => m.key === modelKey);
+    holdSlot(ctx, model ? concurrencyGroupOf(model) : "wan", resultKey(runId, modelKey));
     scheduleVideoTaskPoll(ctx, runId, modelKey);
   }
 }

@@ -1,11 +1,19 @@
 /**
  * Pure checks of a video catalog model against the current task inputs (detected mode,
  * resolution, duration, aspect ratio, @reference counts) plus the per-model cost estimate.
+ * Mirrors the server's planner (video-payload-builder.ts `ineligibility`) and cost estimate.
  */
-import { countRefsByMedia } from './video-mode-detection.js';
+import { countRefsByMedia, isLastFrameOnly, VIDEO_TASK_TYPES } from './video-mode-detection.js';
 
-export const DEFAULT_VIDEO_PARAMS = Object.freeze({ resolution: '720P', duration: 5, aspectRatio: '16:9', audio: false });
+export const DEFAULT_VIDEO_PARAMS = Object.freeze({
+  resolution: '720P', duration: 5, aspectRatio: '16:9', audio: false, taskType: 'auto', returnLastFrame: false, outputFormat: 'mp4',
+});
 export const DURATION_LIMITS = Object.freeze({ min: 1, max: 45 });
+/** Duration -1: the model picks the length (models with `supportsSmartDuration`). */
+export const SMART_DURATION = -1;
+export const VIDEO_OUTPUT_FORMATS = ['mp4', 'mov'];
+/** Modes whose @references may include videos that are billed as input seconds. */
+const REFERENCE_MODES = ['r2v', 'edit', 'extend'];
 /** Display order only; the selectable values come from the catalog models (see optionUnion). */
 const DISPLAY_ORDER = {
   resolutions: ['360P', '480P', '540P', '720P', '1080P'],
@@ -20,10 +28,13 @@ export function normalizeVideoParams(value) {
   const duration = Number(v.duration);
   return {
     resolution: nonEmpty(v.resolution) ? v.resolution : DEFAULT_VIDEO_PARAMS.resolution,
-    duration: Number.isInteger(duration) && duration >= DURATION_LIMITS.min && duration <= DURATION_LIMITS.max
+    duration: duration === SMART_DURATION || (Number.isInteger(duration) && duration >= DURATION_LIMITS.min && duration <= DURATION_LIMITS.max)
       ? duration : DEFAULT_VIDEO_PARAMS.duration,
     aspectRatio: nonEmpty(v.aspectRatio) ? v.aspectRatio : DEFAULT_VIDEO_PARAMS.aspectRatio,
     audio: Boolean(v.audio),
+    taskType: VIDEO_TASK_TYPES.includes(v.taskType) ? v.taskType : DEFAULT_VIDEO_PARAMS.taskType,
+    returnLastFrame: Boolean(v.returnLastFrame),
+    outputFormat: VIDEO_OUTPUT_FORMATS.includes(v.outputFormat) ? v.outputFormat : DEFAULT_VIDEO_PARAMS.outputFormat,
   };
 }
 
@@ -43,9 +54,11 @@ export function optionUnion(models, field, current) {
 
 /**
  * True when the model's request for this mode carries the aspect ratio. Mirrors the server's
- * `usesAspectRatio`: non-Wan frame modes (i2v / kf2v) take the ratio from the first frame.
+ * `usesAspectRatio`: an edit follows its source video (ratio "adaptive"), and non-Wan frame
+ * modes (i2v / kf2v) take the ratio from the first frame.
  */
 export function usesAspectRatio(model, mode) {
+  if (mode === 'edit') return false;
   return model.family === 'wan' || mode === 't2v' || mode === 'r2v';
 }
 
@@ -60,15 +73,21 @@ export function videoModelProblems(model, { mode, params, refs }) {
   if (resolutions.length && !resolutions.includes(params.resolution)) {
     problems.push(`${params.resolution} not supported (${resolutions.join(', ')})`);
   }
-  const { min, max } = model.durations ?? {};
-  if ((Number.isFinite(min) && params.duration < min) || (Number.isFinite(max) && params.duration > max)) {
-    problems.push(`Duration ${params.duration}s outside ${min ?? '?'}–${max ?? '?'}s`);
+  if (mode === 'i2v' && isLastFrameOnly(refs) && !model.supportsLastFrameOnly) problems.push('Needs a first frame');
+  // An edit always runs at the source video's length, whatever duration is selected.
+  if (mode !== 'edit') {
+    const { min, max } = model.durations ?? {};
+    if (params.duration === SMART_DURATION) {
+      if (!model.supportsSmartDuration) problems.push('No smart duration');
+    } else if ((Number.isFinite(min) && params.duration < min) || (Number.isFinite(max) && params.duration > max)) {
+      problems.push(`Duration ${params.duration}s outside ${min ?? '?'}–${max ?? '?'}s`);
+    }
   }
   const ratios = Array.isArray(model.aspectRatios) ? model.aspectRatios : [];
   if (ratios.length && !ratios.includes(params.aspectRatio) && (!mode || usesAspectRatio(model, mode))) {
     problems.push(`Aspect ratio ${params.aspectRatio} not supported`);
   }
-  if (mode === 'r2v') {
+  if (REFERENCE_MODES.includes(mode)) {
     const counts = countRefsByMedia(refs);
     for (const media of ['image', 'video', 'audio']) {
       const limit = Number(model.maxRefs?.[media] ?? 0);
@@ -85,8 +104,24 @@ export function videoPricePerSecond(model, params) {
   return Number.isFinite(price) ? price : null;
 }
 
-/** Estimated USD cost of one run of this model, or null when unpriced. */
-export function estimateVideoCost(model, params) {
+/**
+ * Estimated USD cost of one run of this model, or null when unpriced or the length is unknown.
+ * `refVideoSeconds` lists the lengths of the @reference videos in order (null while one is not yet
+ * probed): models with `inputPricePerSecond` bill those seconds too, and an edit's output is as long
+ * as its source (the first video). Smart duration (-1) has no length to price before the run.
+ */
+export function estimateVideoCost(model, params, { mode = null, refVideoSeconds = [] } = {}) {
   const price = videoPricePerSecond(model, params);
-  return price === null ? null : price * params.duration;
+  if (price === null) return null;
+  const inPrice = model.inputPricePerSecond?.[params.resolution];
+  const needsSeconds = mode === 'edit' || Number.isFinite(inPrice);
+  // Ref video lengths matter only when they set the output length or are billed as input.
+  const known = REFERENCE_MODES.includes(mode) ? refVideoSeconds : [];
+  if (known === null && needsSeconds) return null;
+  const videos = known ?? [];
+  const outputSec = mode === 'edit' ? videos[0] : params.duration;
+  if (!(outputSec > 0)) return null;
+  const inputCost = Number.isFinite(inPrice) ? inPrice * videos.reduce((a, b) => a + b, 0) : 0;
+  const total = price * outputSec + inputCost;
+  return Number.isFinite(total) ? total : null;
 }

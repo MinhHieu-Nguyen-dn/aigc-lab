@@ -33,9 +33,21 @@ describe("mode detection", () => {
     expect(detectVideoMode([{ role: "first_frame" }])).toBe("i2v");
     expect(detectVideoMode([{ role: "last_frame" }, { role: "first_frame" }])).toBe("kf2v");
   });
-  test("rejects a last frame alone and frames mixed with references", () => {
-    expect(status(() => detectVideoMode([{ role: "last_frame" }]))).toBe(400);
+  test("a last frame alone is i2v (the planner gates it per model); frames mixed with references are 400", () => {
+    expect(detectVideoMode([{ role: "last_frame" }])).toBe("i2v");
     expect(() => detectVideoMode([{ role: "first_frame" }, { role: "ref" }])).toThrow("Use either first/last frames or @references, not both");
+  });
+  test("task type edit / extend needs reference videos", () => {
+    const vid = { role: "ref" as const, media: "video" as const };
+    const img = { role: "ref" as const, media: "image" as const };
+    expect(detectVideoMode([vid, img], "edit")).toBe("edit");
+    expect(status(() => detectVideoMode([img], "edit"))).toBe(400);
+    expect(status(() => detectVideoMode([{ role: "first_frame" }, vid], "edit"))).toBe(400);
+    expect(detectVideoMode([vid], "extend")).toBe("extend");
+    expect(detectVideoMode([vid, vid], "extend")).toBe("extend");
+    expect(status(() => detectVideoMode([vid, vid, vid], "extend"))).toBe(400);
+    expect(status(() => detectVideoMode([vid, img], "extend"))).toBe(400);
+    expect(detectVideoMode([vid], "auto")).toBe("r2v");
   });
 });
 
@@ -117,6 +129,33 @@ describe("eligibility", () => {
     }
     expect(planVideoModel(model("wan3.0-video"), long).error).toContain("2-30s");
   });
+  test("HappyWan edit forces adaptive ratio and duration -1, whatever is selected; no seed / prompt_extend", () => {
+    const refs = [ref("v", 1, "video"), ref("a", 2, "image")];
+    const plan = planVideoModel(model("happywan"), inputs({ mode: "edit", refs, seed: 3, promptExtend: true, videoParams: { ...DEFAULT_VIDEO_PARAMS, duration: 99, aspectRatio: "1:1" } }));
+    expect(plan.ok).toBe(true);
+    expect(plan.payload.input.media!.map((m) => m.type)).toEqual(["reference_video", "reference_image"]);
+    expect(plan.payload.parameters).toMatchObject({ ratio: "adaptive", duration: -1, reference_task_type: "edit" });
+    expect(plan.payload.parameters.seed).toBeUndefined();
+    expect(plan.payload.parameters.prompt_extend).toBeUndefined();
+    expect(plan.omittedParams).toEqual(expect.arrayContaining(["seed", "prompt_extend"]));
+    expect(planVideoModel(model("wan3.0-video"), inputs({ mode: "edit", refs })).error).toContain("does not support video editing");
+  });
+  test("HappyWan extend, smart duration, last frame and mov; other models omit them", () => {
+    const params = { ...DEFAULT_VIDEO_PARAMS, duration: -1, returnLastFrame: true, outputFormat: "mov" as const };
+    const plan = planVideoModel(model("happywan-prime"), inputs({ mode: "extend", refs: [ref("v", 1, "video")], videoParams: params }));
+    expect(plan.ok).toBe(true);
+    expect(plan.payload.parameters).toMatchObject({ duration: -1, reference_task_type: "extend", return_last_frame: true, output_format: "mov" });
+    expect(planVideoModel(model("wan3.0-video"), inputs({ videoParams: params })).error).toContain("smart duration");
+    const wan = planVideoModel(model("wan3.0-video"), inputs({ videoParams: { ...params, duration: 5 } }));
+    expect(wan.ok).toBe(true);
+    expect(wan.omittedParams).toEqual(expect.arrayContaining(["return_last_frame", "output_format"]));
+    expect(wan.payload.parameters.return_last_frame).toBeUndefined();
+  });
+  test("a last frame alone runs on HappyWan only", () => {
+    const refs = [ref("l", 1, "image", "last_frame")];
+    expect(planVideoModel(model("happywan"), inputs({ mode: "i2v", refs })).payload.input.media!.map((m) => m.type)).toEqual(["last_frame"]);
+    expect(planVideoModel(model("wan3.0-video"), inputs({ mode: "i2v", refs })).error).toContain("needs a first frame");
+  });
   test("models flagged unreleased are not pre-blocked", () => {
     expect(planVideoModel({ ...model("happywan"), unreleased: true }, inputs()).ok).toBe(true);
   });
@@ -174,6 +213,11 @@ describe("cost and URLs", () => {
     expect(estimateVideoCost({ model: pix, catalog, resolution: "720P", audio: false, requestedSeconds: 5, usage: { output_video_duration: 5 } })).toBe(0.2);
     expect(estimateVideoCost({ model: pix, catalog, resolution: "720P", audio: true, requestedSeconds: 5, usage: {} })).toBe(0.27);
     expect(estimateVideoCost({ model: pix, catalog, resolution: "480P", audio: false, requestedSeconds: 5, usage: {} })).toBeUndefined();
+  });
+  test("HappyWan bills input video seconds and output seconds at separate prices", () => {
+    const prime = model("happywan-prime");
+    expect(estimateVideoCost({ model: prime, catalog, resolution: "720P", audio: false, requestedSeconds: -1, usage: { input_video_duration: 10, output_video_duration: 10 } })).toBe(0.084 * 10 + 0.14 * 10);
+    expect(estimateVideoCost({ model: prime, catalog, resolution: "720P", audio: false, requestedSeconds: -1, usage: {} })).toBeUndefined();
   });
   test("output duration: Wan never uses usage.duration (billed input + output seconds)", () => {
     expect(outputSeconds({ duration: 15 }, "wan")).toBeUndefined();

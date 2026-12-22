@@ -32,15 +32,21 @@ export const SEND_MAX_SIDE = 8000;
 export const SEND_MAX_ASPECT = 10;
 
 export const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
-export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;
+/** HappyWan accepts reference videos up to 200 MB; the local server takes that much. */
+export const MAX_VIDEO_UPLOAD_BYTES = 200 * 1024 * 1024;
+/** The deployed Worker sits behind Cloudflare's 100 MB request-body limit (Free plan), so it caps lower. */
+export const WORKER_MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_AUDIO_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 /** Image tasks: highest per-model ref limit in the docs (2.1 series); all refs are base64-encoded per model. */
 export const MAX_IMAGE_TASK_REFS = 10;
 export const MAX_IMAGE_TASK_TOTAL_BYTES = 40 * 1024 * 1024;
-/** Video tasks: 10 images + 5 videos + 5 audio clips + 2 frame slots (Wan 3.0 limits). */
-export const MAX_VIDEO_TASK_REFS = 22;
-export const MAX_VIDEO_TASK_TOTAL_BYTES = 640 * 1024 * 1024;
+/**
+ * Video tasks: 50 images + 10 videos + 10 audio clips + 2 frame slots (HappyWan limits, the widest
+ * in the catalog). Per-model ref caps are enforced at compile time from the catalog.
+ */
+export const MAX_VIDEO_TASK_REFS = 72;
+export const MAX_VIDEO_TASK_TOTAL_BYTES = 2048 * 1024 * 1024;
 
 const MAX_BYTES_BY_MEDIA: Record<VideoMedia, number> = {
   image: MAX_IMAGE_UPLOAD_BYTES, video: MAX_VIDEO_UPLOAD_BYTES, audio: MAX_AUDIO_UPLOAD_BYTES,

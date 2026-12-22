@@ -5,7 +5,7 @@
  */
 import type { RefJson } from "../../../src/server/ref-store.ts";
 import {
-  classifyUpload, avMagicMatches, MIME_BY_EXT, MAX_IMAGE_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_BYTES, MAX_AUDIO_UPLOAD_BYTES,
+  classifyUpload, avMagicMatches, MIME_BY_EXT, MAX_IMAGE_UPLOAD_BYTES, WORKER_MAX_VIDEO_UPLOAD_BYTES, MAX_AUDIO_UPLOAD_BYTES,
   MAX_IMAGE_TASK_REFS, MAX_IMAGE_TASK_TOTAL_BYTES, MAX_VIDEO_TASK_REFS, MAX_VIDEO_TASK_TOTAL_BYTES,
   SEND_MAX_BYTES, SEND_MAX_SIDE, SEND_MAX_ASPECT, type TaskKind,
 } from "../../../src/server/ref-media-validation.ts";
@@ -72,7 +72,7 @@ function assertSendableImage(bytes: Uint8Array): void {
 export interface AddRefOptions { kind: TaskKind; role: RefRole }
 
 export const uploadCap = (media: string): number =>
-  media === "image" ? MAX_IMAGE_UPLOAD_BYTES : media === "video" ? MAX_VIDEO_UPLOAD_BYTES : MAX_AUDIO_UPLOAD_BYTES;
+  media === "image" ? MAX_IMAGE_UPLOAD_BYTES : media === "video" ? WORKER_MAX_VIDEO_UPLOAD_BYTES : MAX_AUDIO_UPLOAD_BYTES;
 
 export const refRelPath = (pid: string, tid: string, id: string, ext: string): string =>
   `projects/${pid}/tasks/${tid}/refs/${id}.${ext}`;

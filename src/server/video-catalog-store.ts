@@ -7,13 +7,19 @@ import type { Database } from "bun:sqlite";
 import { HttpError, isRecord } from "./http-utils.ts";
 import { parseProvider, type ModelProviderId } from "./model-providers.ts";
 import { DEFAULT_VIDEO_CATALOG } from "./video-catalog-defaults.ts";
+import { fillFromDefault, validateOptionalFields, type VideoModelOptionalFields } from "./video-catalog-optional-fields.ts";
 
-export const VIDEO_MODES = ["t2v", "i2v", "kf2v", "r2v"] as const;
+/** edit / extend are reference_task_type requests (HappyWan): edit a reference video, or extend/bridge clips. */
+export const VIDEO_MODES = ["t2v", "i2v", "kf2v", "r2v", "edit", "extend"] as const;
 export const VIDEO_FAMILIES = ["wan", "pixverse", "vidu"] as const;
 export const VIDEO_MEDIA = ["image", "video", "audio"] as const;
 export const VIDEO_RESOLUTIONS = ["360P", "480P", "540P", "720P", "1080P"] as const;
 export const VIDEO_ASPECT_RATIOS = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
 export const MAX_VIDEO_DURATION = 45;
+/** Upper bound of reference slots per media type (HappyWan: 50 images, 10 videos, 10 audio clips). */
+export const MAX_MODEL_REFS = 50;
+/** Duration value that lets the model pick the length (HappyWan "smart" duration). */
+export const SMART_DURATION = -1;
 
 export type VideoMode = (typeof VIDEO_MODES)[number];
 export type VideoFamily = (typeof VIDEO_FAMILIES)[number];
@@ -24,7 +30,7 @@ export type VideoAspectRatio = (typeof VIDEO_ASPECT_RATIOS)[number];
 /** USD per output second, keyed by resolution (only the resolutions a model offers). */
 export type PricePerSecond = Partial<Record<VideoResolution, number>>;
 
-export interface VideoCatalogModel {
+export interface VideoCatalogModel extends VideoModelOptionalFields {
   key: string;
   label: string;
   provider: ModelProviderId;
@@ -144,9 +150,9 @@ function validateModel(raw: unknown, i: number): VideoCatalogModel {
   if (raw.note !== undefined && (typeof raw.note !== "string" || raw.note.length > 500)) throw new HttpError(400, `${f}.note must be a string (max 500 chars)`);
   const refTemplates = validateTemplates(raw.refTemplates, `${f}.refTemplates`);
   const refLimits = {
-    image: intIn(maxRefs.image, 0, 20, `${f}.maxRefs.image`),
-    video: intIn(maxRefs.video, 0, 20, `${f}.maxRefs.video`),
-    audio: intIn(maxRefs.audio, 0, 20, `${f}.maxRefs.audio`),
+    image: intIn(maxRefs.image, 0, MAX_MODEL_REFS, `${f}.maxRefs.image`),
+    video: intIn(maxRefs.video, 0, MAX_MODEL_REFS, `${f}.maxRefs.video`),
+    audio: intIn(maxRefs.audio, 0, MAX_MODEL_REFS, `${f}.maxRefs.audio`),
   };
   // Only Wan requests can carry reference video/audio; other families would send them as images.
   if (raw.family !== "wan" && (refLimits.video > 0 || refLimits.audio > 0)) {
@@ -165,6 +171,7 @@ function validateModel(raw: unknown, i: number): VideoCatalogModel {
     supportsAudio: raw.supportsAudio as boolean,
     supportsNegativePrompt: raw.supportsNegativePrompt as boolean,
     ...(refTemplates ? { refTemplates } : {}),
+    ...validateOptionalFields(raw, f, priceTable),
     ...(raw.unreleased ? { unreleased: true } : {}),
     ...(typeof raw.note === "string" && raw.note.trim() ? { note: raw.note.trim() } : {}),
   };
@@ -173,7 +180,7 @@ function validateModel(raw: unknown, i: number): VideoCatalogModel {
 export function validateVideoCatalog(input: unknown): VideoCatalog {
   if (!isRecord(input)) throw new HttpError(400, "Video catalog must be an object");
   if (!Array.isArray(input.models) || input.models.length === 0) throw new HttpError(400, "'models' must be a non-empty array");
-  const models = input.models.map(validateModel);
+  const models = input.models.map((raw, i) => fillFromDefault(validateModel(raw, i), DEFAULT_VIDEO_CATALOG.models));
   if (new Set(models.map((m) => m.key)).size !== models.length) throw new HttpError(400, "Model keys must be unique");
   return { models };
 }

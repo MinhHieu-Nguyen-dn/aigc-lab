@@ -1,22 +1,35 @@
 /**
- * Video task parameters (resolution, duration, aspect ratio, audio): defaults, lenient parsing of the
+ * Video task parameters (resolution, duration, aspect ratio, audio, and the HappyWan options task type,
+ * return last frame and output format): defaults, lenient parsing of the
  * stored JSON column and strict validation of PATCH input (partial merge). Model-specific limits are
  * checked later per model by the video payload planner, not here.
  */
 import { HttpError, isRecord } from "./http-utils.ts";
 import {
-  MAX_VIDEO_DURATION, VIDEO_ASPECT_RATIOS, VIDEO_RESOLUTIONS, type VideoAspectRatio, type VideoResolution,
+  MAX_VIDEO_DURATION, SMART_DURATION, VIDEO_ASPECT_RATIOS, VIDEO_RESOLUTIONS, type VideoAspectRatio, type VideoResolution,
 } from "./video-catalog-store.ts";
+
+/** `auto` picks the mode from the references; `edit` / `extend` send `reference_task_type`. */
+export const VIDEO_TASK_TYPES = ["auto", "edit", "extend"] as const;
+export const VIDEO_OUTPUT_FORMATS = ["mp4", "mov"] as const;
+export type VideoTaskType = (typeof VIDEO_TASK_TYPES)[number];
+export type VideoOutputFormat = (typeof VIDEO_OUTPUT_FORMATS)[number];
 
 export interface VideoParams {
   resolution: VideoResolution;
-  /** Whole seconds, 1..30. */
+  /** Whole seconds 1..45, or -1 to let the model pick the length (smart duration). */
   duration: number;
   aspectRatio: VideoAspectRatio;
   audio: boolean;
+  taskType: VideoTaskType;
+  /** Ask for the final frame as an image (`return_last_frame`), for chaining shots. */
+  returnLastFrame: boolean;
+  outputFormat: VideoOutputFormat;
 }
 
-export const DEFAULT_VIDEO_PARAMS: VideoParams = { resolution: "720P", duration: 5, aspectRatio: "16:9", audio: false };
+export const DEFAULT_VIDEO_PARAMS: VideoParams = {
+  resolution: "720P", duration: 5, aspectRatio: "16:9", audio: false, taskType: "auto", returnLastFrame: false, outputFormat: "mp4",
+};
 
 function checkField(params: VideoParams, key: keyof VideoParams, value: unknown): void {
   switch (key) {
@@ -25,8 +38,8 @@ function checkField(params: VideoParams, key: keyof VideoParams, value: unknown)
       params.resolution = value as VideoResolution;
       return;
     case "duration":
-      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_VIDEO_DURATION) {
-        throw new HttpError(400, `'videoParams.duration' must be an integer 1..${MAX_VIDEO_DURATION}`);
+      if (typeof value !== "number" || !Number.isInteger(value) || (value !== SMART_DURATION && (value < 1 || value > MAX_VIDEO_DURATION))) {
+        throw new HttpError(400, `'videoParams.duration' must be an integer 1..${MAX_VIDEO_DURATION} or ${SMART_DURATION} (smart)`);
       }
       params.duration = value;
       return;
@@ -35,8 +48,17 @@ function checkField(params: VideoParams, key: keyof VideoParams, value: unknown)
       params.aspectRatio = value as VideoAspectRatio;
       return;
     case "audio":
-      if (typeof value !== "boolean") throw new HttpError(400, "'videoParams.audio' must be boolean");
-      params.audio = value;
+    case "returnLastFrame":
+      if (typeof value !== "boolean") throw new HttpError(400, `'videoParams.${key}' must be boolean`);
+      params[key] = value;
+      return;
+    case "taskType":
+      if (!VIDEO_TASK_TYPES.includes(value as VideoTaskType)) throw new HttpError(400, `'videoParams.taskType' must be one of: ${VIDEO_TASK_TYPES.join(", ")}`);
+      params.taskType = value as VideoTaskType;
+      return;
+    case "outputFormat":
+      if (!VIDEO_OUTPUT_FORMATS.includes(value as VideoOutputFormat)) throw new HttpError(400, `'videoParams.outputFormat' must be one of: ${VIDEO_OUTPUT_FORMATS.join(", ")}`);
+      params.outputFormat = value as VideoOutputFormat;
   }
 }
 
