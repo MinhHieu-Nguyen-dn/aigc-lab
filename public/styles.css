@@ -390,6 +390,12 @@ dialog.modal::backdrop { background: rgba(10, 12, 18, .5); }
 .share-active h4 { margin: 0; }
 .share-active-item { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .share-active-meta { gap: 2px; }
+.project-share-task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
+.project-share-task { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; gap: 8px; }
+.project-share-task-head { align-items: center; }
+.project-share-task-head input { margin-top: 0; }
+.project-share-task-detail { padding-left: 24px; }
+.project-share-summary.error { color: var(--danger, #c0392b); }
 
 .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 2000; max-width: min(420px, calc(100vw - 32px)); }
 .toast {

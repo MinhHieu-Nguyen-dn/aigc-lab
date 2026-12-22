@@ -1,6 +1,7 @@
 /**
- * Public (no login) surface of task share links, routed before the password gate:
+ * Public (no login) surface of task and project share links, routed before the password gate:
  *   GET /s/<token>            the snapshot as JSON, asset indexes turned into /s/<token>/m/<n> URLs
+ *                             (v1: one task; v2: a project with several task sections)
  *   GET|HEAD /s/<token>/m/<n> one snapshot asset streamed from R2 (Range supported)
  *   GET /?share=<token>       the static share viewer page (token checked by the viewer's fetch)
  *   a fixed allowlist of static files the viewer needs.
@@ -9,8 +10,9 @@
 import { errorResponse, json } from "./http.ts";
 import { assetKey, serveR2 } from "./r2.ts";
 import { expiredAssetResponse } from "./files.ts";
-import type { ShareMedia, ShareRef, ShareSnapshot } from "./task-share-snapshot.ts";
+import type { AnyShareSnapshot, ShareGroup, ShareMedia, ShareRef, ShareTaskSection } from "./task-share-snapshot.ts";
 import { findActiveShare } from "../store/task-shares.ts";
+import { findActiveProjectShare } from "../store/project-shares.ts";
 import type { WorkerContext } from "../context.ts";
 
 const SHARE_PREFIX = "/s/";
@@ -44,19 +46,19 @@ export const isPublicStaticRequest = (req: Request, url: URL): boolean =>
   isReadMethod(req) && (url.pathname.startsWith(PUBLIC_STATIC_PREFIX) || PUBLIC_STATIC_FILES.has(url.pathname));
 
 /** Snapshot minus the internal asset table; each asset index becomes a public media URL. */
-export function toPublicShareView(snapshot: ShareSnapshot, token: string, expiresAt: string): Record<string, unknown> {
+export function toPublicShareView(snapshot: AnyShareSnapshot, token: string, expiresAt: string): Record<string, unknown> {
   const urlFor = (asset: number | undefined): { url?: string } =>
     asset !== undefined && asset >= 0 && asset < snapshot.assets.length ? { url: `${SHARE_PREFIX}${token}/m/${asset}` } : {};
   const ref = ({ asset, ...rest }: ShareRef) => ({ ...rest, ...urlFor(asset) });
   const media = ({ asset, ...rest }: ShareMedia) => ({ ...rest, ...urlFor(asset) });
-  return {
-    v: snapshot.v, taskName: snapshot.taskName, kind: snapshot.kind, fields: snapshot.fields, expiresAt,
-    groups: snapshot.groups.map((g) => ({
-      ...g,
-      inputs: { ...g.inputs, ...(g.inputs.refs ? { refs: g.inputs.refs.map(ref) } : {}) },
-      results: g.results.map((r) => ({ ...r, media: r.media.map(media) })),
-    })),
-  };
+  const groups = (list: ShareGroup[]) => list.map((g) => ({
+    ...g,
+    inputs: { ...g.inputs, ...(g.inputs.refs ? { refs: g.inputs.refs.map(ref) } : {}) },
+    results: g.results.map((r) => ({ ...r, media: r.media.map(media) })),
+  }));
+  const section = (t: ShareTaskSection) => ({ taskName: t.taskName, kind: t.kind, fields: t.fields, groups: groups(t.groups) });
+  if (snapshot.v === 2) return { v: 2, projectName: snapshot.projectName, expiresAt, tasks: snapshot.tasks.map(section) };
+  return { v: snapshot.v, ...section(snapshot), expiresAt };
 }
 
 async function shareResponse(ctx: WorkerContext, req: Request, url: URL): Promise<Response> {
@@ -66,7 +68,7 @@ async function shareResponse(ctx: WorkerContext, req: Request, url: URL): Promis
   if (!view && !media) return notFound();
   if (view ? req.method !== "GET" : !isReadMethod(req)) return errorResponse(405, "Method not allowed");
   const token = (view ?? media)![1]!;
-  const share = await findActiveShare(ctx, token);
+  const share = (await findActiveShare(ctx, token)) ?? (await findActiveProjectShare(ctx, token));
   if (!share) return notFound();
   if (view) return json(toPublicShareView(share.snapshot, token, share.expiresAt));
 

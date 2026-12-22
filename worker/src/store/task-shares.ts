@@ -4,7 +4,6 @@
  * unknown links are indistinguishable to callers (all come back as null).
  */
 import type { ShareFields, ShareSnapshot } from "../lib/task-share-snapshot.ts";
-import { HttpError } from "../lib/http.ts";
 import { all, first, run, newId, nowIso } from "../lib/d1.ts";
 import { generateShareToken, hashShareToken, isShareTokenFormat } from "../lib/share-token.ts";
 import type { WorkerContext } from "../context.ts";
@@ -44,11 +43,12 @@ export async function listActiveShares(ctx: WorkerContext, taskId: string): Prom
   });
 }
 
-/** Idempotent: revoking an already revoked link keeps the first revocation time. */
-export async function revokeShare(ctx: WorkerContext, id: string): Promise<void> {
+/** Idempotent: revoking an already revoked link keeps the first revocation time. False when no task link has this id. */
+export async function revokeShare(ctx: WorkerContext, id: string): Promise<boolean> {
   const row = await first<{ id: string }>(ctx.db, "SELECT id FROM task_shares WHERE id = ?", id);
-  if (!row) throw new HttpError(404, "Share not found");
+  if (!row) return false;
   await run(ctx.db, "UPDATE task_shares SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?", nowIso(), id);
+  return true;
 }
 
 /** Looks a raw token up by its hash; null for malformed, unknown, revoked or expired links. */

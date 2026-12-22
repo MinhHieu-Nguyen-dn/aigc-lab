@@ -36,6 +36,15 @@ export async function listRefs(ctx: WorkerContext, tid: string): Promise<RefJson
   return (await rowsFor(ctx, tid)).map(toJson);
 }
 
+/** Refs of several tasks in one query (callers keep the id list under D1's 100 bound parameters). */
+export async function listRefsForTasks(ctx: WorkerContext, tids: string[]): Promise<Map<string, RefJson[]>> {
+  const byTask = new Map<string, RefJson[]>(tids.map((t) => [t, []]));
+  if (!tids.length) return byTask;
+  const rows = await all<RefRow>(ctx.db, `SELECT * FROM refs WHERE task_id IN (${tids.map(() => "?").join(",")}) ORDER BY task_id, ord ASC`, ...tids);
+  for (const row of rows) byTask.get(row.task_id)?.push(toJson(row));
+  return byTask;
+}
+
 /** True when the bytes look like the claimed image format (TIFF has no parser in image-meta). */
 function imageMagicMatches(bytes: Uint8Array, ext: string): boolean {
   if (ext === "tif" || ext === "tiff") {

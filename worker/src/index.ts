@@ -27,6 +27,7 @@ import {
   isPublicStaticRequest, isSharePublicPath, isShareViewerRequest, servePublicStatic, serveShareViewer, serveSharePublic,
 } from "./lib/share-public-route.ts";
 import { registerTaskShareRoutes } from "./routes/task-shares.ts";
+import { registerProjectShareRoutes } from "./routes/project-shares.ts";
 import { registerRatingsHistoryRoutes } from "./routes/ratings-history.ts";
 import { createCanvasHandler } from "./routes/canvas.ts";
 import { cronTick } from "./cron.ts";
@@ -43,6 +44,7 @@ function buildApiRouter(): Router<WorkerContext> {
   registerTranslationUploadRoutes(router);
   registerRatingsHistoryRoutes(router);
   registerTaskShareRoutes(router);
+  registerProjectShareRoutes(router);
   return router;
 }
 

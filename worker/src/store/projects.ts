@@ -11,7 +11,8 @@ import { all, first, run, newId, nowIso } from "../lib/d1.ts";
 import { deletePrefix, assetKey } from "../lib/r2.ts";
 import type { WorkerContext } from "../context.ts";
 import { getCatalog, getVideoCatalog } from "./catalog.ts";
-import { listRefs } from "./refs.ts";
+import { listRefs, listRefsForTasks } from "./refs.ts";
+import type { RefJson } from "../../../src/server/ref-store.ts";
 
 interface ProjectRow { id: string; name: string; created_at: string; updated_at: string }
 interface TaskRow {
@@ -52,7 +53,7 @@ export async function deleteProject(ctx: WorkerContext, id: string): Promise<voi
   await deletePrefix(ctx.media, assetKey(`projects/${id}/`));
 }
 
-async function toTask(ctx: WorkerContext, r: TaskRow, knownKeys?: Record<TaskKind, Set<string>>): Promise<TaskJson> {
+async function toTask(ctx: WorkerContext, r: TaskRow, knownKeys?: Record<TaskKind, Set<string>>, refs?: RefJson[]): Promise<TaskJson> {
   const kind: TaskKind = r.kind === "video" ? "video" : "image";
   let models: string[] = [];
   try {
@@ -68,7 +69,7 @@ async function toTask(ctx: WorkerContext, r: TaskRow, knownKeys?: Record<TaskKin
     id: r.id, projectId: r.project_id, name: r.name, kind,
     videoParams: parseStoredVideoParams(r.video_params), prompt: r.prompt, negativePrompt: r.negative_prompt,
     size: r.size, n: r.n, seed: r.seed, promptExtend: !!r.prompt_extend, models,
-    refs: await listRefs(ctx, r.id), createdAt: r.created_at, updatedAt: r.updated_at,
+    refs: refs ?? await listRefs(ctx, r.id), createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }
 
@@ -78,6 +79,20 @@ export async function listTasks(ctx: WorkerContext, projectId: string): Promise<
   // Read each catalog once for the whole list; D1 caps the queries of one invocation.
   const knownKeys = { image: new Set(await catalogKeysFor(ctx, "image")), video: new Set(await catalogKeysFor(ctx, "video")) };
   return Promise.all(rows.map((r) => toTask(ctx, r, knownKeys)));
+}
+
+/**
+ * Several tasks of one project in a fixed number of queries (task rows, refs, catalogs), in the
+ * order of `ids`. Throws 400 when an id is not a task of this project. Keep `ids` under 100.
+ */
+export async function getProjectTasksByIds(ctx: WorkerContext, projectId: string, ids: string[]): Promise<TaskJson[]> {
+  if (!ids.length) return [];
+  const rows = await all<TaskRow>(ctx.db, `SELECT * FROM tasks WHERE project_id = ? AND id IN (${ids.map(() => "?").join(",")})`, projectId, ...ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  if (ids.some((id) => !byId.has(id))) throw new HttpError(400, "A selected task does not belong to this project");
+  const refs = await listRefsForTasks(ctx, ids);
+  const knownKeys = { image: new Set(await catalogKeysFor(ctx, "image")), video: new Set(await catalogKeysFor(ctx, "video")) };
+  return Promise.all(ids.map((id) => toTask(ctx, byId.get(id)!, knownKeys, refs.get(id))));
 }
 
 export async function getTask(ctx: WorkerContext, tid: string): Promise<TaskJson> {

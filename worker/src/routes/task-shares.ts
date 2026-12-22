@@ -10,12 +10,13 @@ import type { ModelResult, RunInputs } from "../../../src/server/run-store.ts";
 import type { WorkerContext } from "../context.ts";
 import { getTask } from "../store/projects.ts";
 import { insertShare, listActiveShares, revokeShare } from "../store/task-shares.ts";
+import { revokeProjectShare } from "../store/project-shares.ts";
 import { SHARE_FIELD_KEYS, buildShareSnapshot, type SelectedRun, type ShareFields } from "../lib/task-share-snapshot.ts";
 
 /** Bounds the D1 IN-list (100 bound parameters per query) and the snapshot size. */
 export const MAX_SHARED_RESULTS = 50;
 
-interface Selection { fields: ShareFields; results: { runId: string; modelKey: string }[] }
+export interface Selection { fields: ShareFields; results: { runId: string; modelKey: string }[] }
 
 export function parseShareSelection(body: Record<string, unknown>): Selection {
   if (body.fields !== undefined && !isRecord(body.fields)) throw new HttpError(400, "'fields' must be an object");
@@ -39,31 +40,49 @@ export function parseShareSelection(body: Record<string, unknown>): Selection {
   return { fields, results };
 }
 
-interface ResultRow { run_id: string; model_key: string; data: string; created_at: string; inputs: string }
+interface ResultRow { run_id: string; model_key: string; data: string; created_at: string; inputs: string; task_id: string }
 
-/** Loads the selected results, rejecting any that do not belong to this task. */
-async function loadSelectedRuns(ctx: WorkerContext, taskId: string, selected: Selection["results"]): Promise<SelectedRun[]> {
-  if (!selected.length) return [];
-  const runIds = [...new Set(selected.map((s) => s.runId))];
-  const rows = await all<ResultRow>(ctx.db,
-    `SELECT rr.run_id, rr.model_key, rr.data, r.created_at, r.inputs FROM run_results rr JOIN runs r ON r.id = rr.run_id
-     WHERE r.task_id = ? AND rr.run_id IN (${runIds.map(() => "?").join(",")}) ORDER BY rr.run_id, rr.idx ASC`,
-    taskId, ...runIds);
-  const wanted = new Set(selected.map((s) => `${s.runId}\u0000${s.modelKey}`));
-  const byRun = new Map<string, SelectedRun>();
-  for (const row of rows) {
-    const key = `${row.run_id}\u0000${row.model_key}`;
-    if (!wanted.has(key)) continue;
-    wanted.delete(key);
-    let group = byRun.get(row.run_id);
-    if (!group) {
-      group = { runId: row.run_id, createdAt: row.created_at, inputs: JSON.parse(row.inputs) as RunInputs, results: [] };
-      byRun.set(row.run_id, group);
+/** Run ids per query: D1 allows 100 bound parameters. */
+const RUN_ID_CHUNK = 90;
+
+/**
+ * Loads the selected results of one or more tasks in as few queries as the run-id count allows,
+ * rejecting any result that does not belong to the task it was selected under.
+ */
+export async function loadSelectedRunsByTask(
+  ctx: WorkerContext, entries: { taskId: string; results: Selection["results"] }[],
+): Promise<Map<string, SelectedRun[]>> {
+  const out = new Map<string, SelectedRun[]>(entries.map((e) => [e.taskId, []]));
+  const wanted = new Map<string, string>(); // "runId\0modelKey" -> taskId
+  for (const e of entries) for (const s of e.results) wanted.set(`${s.runId}\u0000${s.modelKey}`, e.taskId);
+  const runIds = [...new Set(entries.flatMap((e) => e.results.map((s) => s.runId)))];
+  const groups = new Map<string, SelectedRun>();
+  for (let i = 0; i < runIds.length; i += RUN_ID_CHUNK) {
+    const chunk = runIds.slice(i, i + RUN_ID_CHUNK);
+    const rows = await all<ResultRow>(ctx.db,
+      `SELECT rr.run_id, rr.model_key, rr.data, r.created_at, r.inputs, r.task_id FROM run_results rr JOIN runs r ON r.id = rr.run_id
+       WHERE rr.run_id IN (${chunk.map(() => "?").join(",")}) ORDER BY rr.run_id, rr.idx ASC`, ...chunk);
+    for (const row of rows) {
+      const key = `${row.run_id}\u0000${row.model_key}`;
+      if (wanted.get(key) !== row.task_id) continue;
+      wanted.delete(key);
+      let group = groups.get(row.run_id);
+      if (!group) {
+        group = { runId: row.run_id, createdAt: row.created_at, inputs: JSON.parse(row.inputs) as RunInputs, results: [] };
+        groups.set(row.run_id, group);
+        out.get(row.task_id)!.push(group);
+      }
+      group.results.push(JSON.parse(row.data) as ModelResult);
     }
-    group.results.push(JSON.parse(row.data) as ModelResult);
   }
   if (wanted.size) throw new HttpError(400, "A selected result does not belong to this task");
-  return [...byRun.values()];
+  return out;
+}
+
+/** Loads the selected results, rejecting any that do not belong to this task. */
+export async function loadSelectedRuns(ctx: WorkerContext, taskId: string, selected: Selection["results"]): Promise<SelectedRun[]> {
+  if (!selected.length) return [];
+  return (await loadSelectedRunsByTask(ctx, [{ taskId, results: selected }])).get(taskId)!;
 }
 
 export function registerTaskShareRoutes(router: Router<WorkerContext>): void {
@@ -81,7 +100,8 @@ export function registerTaskShareRoutes(router: Router<WorkerContext>): void {
       return json({ shares: await listActiveShares(ctx, p.tid!) });
     })
     .add("DELETE", "/api/shares/:id", async (_req, p, ctx) => {
-      await revokeShare(ctx, p.id!);
+      // One revoke endpoint for both kinds of link: ids are unique across the two tables.
+      if (!(await revokeShare(ctx, p.id!)) && !(await revokeProjectShare(ctx, p.id!))) throw new HttpError(404, "Share not found");
       return new Response(null, { status: 204 });
     });
 }

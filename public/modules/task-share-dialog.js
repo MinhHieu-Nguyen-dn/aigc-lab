@@ -34,13 +34,13 @@ export function expiryText(expiresAt) {
 }
 
 /** Run history of the task: the loaded list when it belongs to this task, otherwise fetched. */
-async function taskRuns(taskId) {
+export async function taskRuns(taskId) {
   if (state.runsTaskId === taskId && !state.runsLoading) return state.runs;
   return asArray(await api.get(`/api/tasks/${enc(taskId)}/runs`), 'runs');
 }
 
 /** Copy `text`; when the clipboard API is unavailable or refused, select the input instead. */
-async function copyLink(input) {
+export async function copyLink(input) {
   try {
     if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
     await navigator.clipboard.writeText(input.value);
