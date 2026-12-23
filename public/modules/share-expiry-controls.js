@@ -44,22 +44,26 @@ export function createShareHoursField({ oldestSelectedAt } = {}) {
   const note = h('p', { class: 'field-note share-hours-note', 'aria-live': 'polite' });
   const quick = QUICK_HOURS.map((hours) => button(`${hours}h`, () => { input.value = String(hours); refresh(); }, { variant: 'ghost' }));
 
+  /** Write the note only when it changes, so the aria-live region is not re-announced every tick. */
+  function setNote(text, kind) {
+    if (note.textContent !== text) note.textContent = text;
+    note.classList.toggle('error', kind === 'error');
+    note.classList.toggle('warn', kind === 'warn');
+  }
+
   function refresh() {
     const hours = parseHours(input.value);
-    note.classList.remove('error', 'warn');
     if (hours === null) {
-      note.textContent = RANGE_ERROR;
-      note.classList.add('error');
+      setNote(RANGE_ERROR, 'error');
       return;
     }
     const expiresAt = Date.now() + hours * HOUR_MS;
     const oldest = oldestSelectedAt?.();
     const mediaGoneAt = oldest ? toEpochMs(oldest) + MEDIA_RETENTION_MS : NaN;
     if (Number.isFinite(mediaGoneAt) && mediaGoneAt < expiresAt) {
-      note.textContent = `Link hết hạn lúc ${formatDateTime(expiresAt)}, nhưng ảnh/video của kết quả tạo lúc ${formatDateTime(oldest)} bị xoá lúc ${formatDateTime(mediaGoneAt)}, trước khi link hết hạn.`;
-      note.classList.add('warn');
+      setNote(`Link hết hạn lúc ${formatDateTime(expiresAt)}, nhưng ảnh/video của kết quả tạo lúc ${formatDateTime(oldest)} bị xoá lúc ${formatDateTime(mediaGoneAt)}, trước khi link hết hạn.`, 'warn');
     } else {
-      note.textContent = `Link hết hạn lúc ${formatDateTime(expiresAt)}. Ảnh/video kết quả được lưu 8 ngày kể từ lúc tạo ra (ảnh tham chiếu tính từ lúc tải lên).`;
+      setNote(`Link hết hạn lúc ${formatDateTime(expiresAt)}. Ảnh/video kết quả được lưu 8 ngày kể từ lúc tạo ra (ảnh tham chiếu tính từ lúc tải lên).`, '');
     }
   }
 

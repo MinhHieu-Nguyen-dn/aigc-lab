@@ -26,7 +26,7 @@ npm install
 npx wrangler d1 create aigc-lab-db          # put the returned database_id in wrangler.jsonc
 npx wrangler r2 bucket create aigc-lab-media
 npx wrangler r2 bucket lifecycle add aigc-lab-media expire-assets-8d assets/ --expire-days 8 --abort-multipart-days 1
-# upgrading a bucket made before the 8-day rule: also drop the old 3-day rule, or it still wins
+# only when upgrading a bucket made before the 8-day rule (errors on a new bucket): drop the old 3-day rule, or it still wins
 npx wrangler r2 bucket lifecycle remove aigc-lab-media --name expire-assets-72h
 npx wrangler d1 migrations apply aigc-lab-db --remote
 # set the secrets listed above, then:
