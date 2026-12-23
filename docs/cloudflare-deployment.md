@@ -11,7 +11,7 @@ detection, validation, prompt compiler, cost math) from `src/server`.
 |---|---|---|
 | Worker | `aigc-lab` | gate + API + static assets + every-minute cron |
 | D1 database | `aigc-lab-db` | projects, tasks, refs, runs, ratings, settings, translation jobs |
-| R2 bucket | `aigc-lab-media` | `assets/` (72 h retention) and `demos/` (permanent) |
+| R2 bucket | `aigc-lab-media` | `assets/` (8-day retention) and `demos/` (permanent) |
 | Custom domain | `aigc-lab.aisa-vnm-ali.hieunm.fyi` | TLS + DNS created by the Workers custom-domain route |
 
 **Secrets** (names only — values are never committed or printed): `ACCESS_PASSWORD` for
@@ -25,7 +25,9 @@ cd worker
 npm install
 npx wrangler d1 create aigc-lab-db          # put the returned database_id in wrangler.jsonc
 npx wrangler r2 bucket create aigc-lab-media
-npx wrangler r2 bucket lifecycle add aigc-lab-media expire-assets-72h assets/ --expire-days 3 --abort-multipart-days 1
+npx wrangler r2 bucket lifecycle add aigc-lab-media expire-assets-8d assets/ --expire-days 8 --abort-multipart-days 1
+# upgrading a bucket made before the 8-day rule: also drop the old 3-day rule, or it still wins
+npx wrangler r2 bucket lifecycle remove aigc-lab-media --name expire-assets-72h
 npx wrangler d1 migrations apply aigc-lab-db --remote
 # set the secrets listed above, then:
 npx wrangler deploy
@@ -51,11 +53,12 @@ To undo, `npx wrangler rollback <version-id>`: it restores code only, not D1 or 
 roll back to a version that predates the login throttle; one that predates the HTTPS redirect
 serves plain HTTP again until you redeploy.
 
-**Retention (72 h).** An R2 lifecycle rule deletes everything under `assets/` — uploaded
-references, generated images/videos, translation outputs and canvas run files — **3 days**
+**Retention (8 days).** An R2 lifecycle rule deletes everything under `assets/` — uploaded
+references, generated images/videos, translation outputs and canvas run files — **8 days**
 after creation. Seeded demos under `demos/` never expire. D1 rows survive their files: the
 UI then shows a clean "expired" placeholder (an SVG for images, a note for videos) instead
-of breaking.
+of breaking. Eight days covers a share link of the longest lifetime (168 h) made the day
+a result was created; the share dialogs warn when older media would expire before the link.
 
 **Limitations on Workers Free**
 
@@ -88,7 +91,7 @@ of breaking.
 - **Translation file upload** (`/api/capabilities` → `translationUpload: "raw"`,
   `translationUploadMaxMb`): the picker posts the raw file to
   `POST /api/translation-uploads/image|video?filename=…` (behind the gate), which stores it in
-  R2 under `assets/translation-inputs/<uuid>.<ext>` (72-hour lifecycle) and returns a signed
+  R2 under `assets/translation-inputs/<uuid>.<ext>` (8-day lifecycle) and returns a signed
   link `/shared/<uuid>.<ext>?exp=…&sig=…` on the Worker's own host. That path skips the
   access gate (as do task share links, below), because Aidge must download it: it serves GET/HEAD for
   that prefix only, verifies an HMAC-SHA256 of the name and expiry keyed by `ACCESS_PASSWORD`
@@ -104,7 +107,12 @@ of breaking.
   token, and returns `https://<host>/?share=<token>` once. Without a cookie, `/?share=` serves the
   read-only viewer (`public/share-view/`, plus an allowlist of shared modules), and
   `/s/<token>` / `/s/<token>/m/<n>` serve the snapshot JSON and its media by index, so no
-  internal path leaves the Worker. Links expire 72 h after creation (as do the R2 objects) and
+  internal path leaves the Worker. The dialog's "Hiệu lực (giờ)" field sets the
+  lifetime: `hours` in the POST body, a whole number from 1 to 168, default 72 (anything else is
+  a 400). "Sửa hạn" calls `PATCH /api/shares/:id {hours}` to change an active link's lifetime,
+  counted from its creation, without changing the URL; the new expiry must still be in the
+  future, and revoked or expired links answer 404
+  ([worker/src/store/share-expiry.ts](../worker/src/store/share-expiry.ts)).
   `DELETE /api/shares/:id` revokes one at once. Unknown, tampered, revoked and expired tokens
   all get the same 404; responses are `private, no-store`, `no-referrer`, `noindex`. Every other
   path, `/?share=` without a value included, still goes through the gate
@@ -114,7 +122,7 @@ of breaking.
   dialog posts `POST /api/projects/:pid/shares` with up to 20 tasks. Each task has its own field
   choice and up to 50 results, with at most 200 results per link. The snapshot (version 2: project
   name plus one section per task) goes into D1 table `project_shares` (migration `0005`) under
-  the same token, 72 h expiry and 404 rules as task links, and is served at the same
+  the same token, lifetime (1–168 h, editable) and 404 rules as task links, and is served at the same
   `/?share=` and `/s/<token>` paths. The viewer shows a task sidebar, which becomes a dropdown
   below 900 px. `GET /api/projects/:pid/shares` lists active links without tokens, and
   `DELETE /api/shares/:id` revokes either kind. Creating a link uses a fixed number of D1 queries

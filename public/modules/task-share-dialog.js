@@ -1,8 +1,8 @@
 /**
  * "Chia sẻ" dialog of a task (deployed site only): pick which fields and which run results go into
  * a read-only snapshot, create a share link (POST /api/tasks/:tid/shares) and copy it, list the
- * task's active links (GET /api/tasks/:tid/shares) with their expiry, and revoke one
- * (DELETE /api/shares/:id). The link URL is returned only once, at creation.
+ * task's active links (GET /api/tasks/:tid/shares) with their expiry, change a link's lifetime
+ * (PATCH /api/shares/:id) and revoke one (DELETE /api/shares/:id). The link URL is returned only once, at creation.
  */
 import { h, clear, button, loadingState } from './dom-helpers.js';
 import { api, enc, asArray } from './api-client.js';
@@ -11,6 +11,7 @@ import { openModal, confirmAction } from './modal-dialogs.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { formatDateTime, toEpochMs } from './format-helpers.js';
 import { createShareResultPicker } from './task-share-result-picker.js';
+import { createShareHoursField, createShareExpiryEditor } from './share-expiry-controls.js';
 
 const FIELDS = [
   ['prompt', 'Prompt'], ['model', 'Model'], ['params', 'Params'],
@@ -70,6 +71,10 @@ export async function openTaskShareDialog(task) {
 
   const fieldBoxes = FIELDS.map(([key, label]) => ({ key, box: h('input', { type: 'checkbox', checked: true }), label }));
   const picker = createShareResultPicker(runs);
+  const hoursField = createShareHoursField({ oldestSelectedAt: picker.oldestSelectedAt });
+  // Picker buttons set .checked without a change event; re-check the media warning after any click.
+  picker.el.addEventListener('change', hoursField.refresh);
+  picker.el.addEventListener('click', () => queueMicrotask(hoursField.refresh));
   const errorEl = h('p', { class: 'field-note error', role: 'alert', hidden: true });
   const createdHost = h('div', { class: 'stack' });
   const activeList = h('ul', { class: 'share-active-list' });
@@ -81,12 +86,13 @@ export async function openTaskShareDialog(task) {
       h('div', { class: 'share-field-grid' },
         fieldBoxes.map(({ box, label }) => h('label', { class: 'check-field' }, box, h('span', {}, label))))),
     picker.el,
+    hoursField.el,
     errorEl,
     h('div', { class: 'row end' }, createBtn),
     createdHost,
     h('section', { class: 'stack share-active' },
       h('h4', {}, 'Link đang hoạt động'),
-      h('p', { class: 'field-note' }, 'Link chỉ hiển thị một lần khi tạo. Mỗi link hết hạn sau 72 giờ; ảnh/video có thể hết hạn sớm hơn.'),
+      h('p', { class: 'field-note' }, 'Link chỉ hiển thị một lần khi tạo. "Sửa hạn" đổi tổng thời gian của link (tính từ lúc tạo) mà không đổi link.'),
       activeList));
 
   function showError(message) {
@@ -105,10 +111,15 @@ export async function openTaskShareDialog(task) {
       showError(`Mỗi link chia sẻ tối đa ${MAX_SHARED_RESULTS} kết quả (đang chọn ${results.length}).`);
       return;
     }
+    const hours = hoursField.hours();
+    if (hours === null) {
+      showError('Hiệu lực phải là số giờ nguyên từ 1 đến 168.');
+      return;
+    }
     showError('');
     createBtn.disabled = true;
     try {
-      const share = await api.post(`/api/tasks/${enc(task.id)}/shares`, { fields, results });
+      const share = await api.post(`/api/tasks/${enc(task.id)}/shares`, { fields, results, hours });
       if (typeof share?.url !== 'string') throw new Error('Phản hồi không có link');
       const input = h('input', { type: 'text', readonly: true, value: share.url, class: 'share-url', 'aria-label': 'Link chia sẻ', onFocus: (e) => e.target.select() });
       clear(createdHost).append(
@@ -144,12 +155,17 @@ export async function openTaskShareDialog(task) {
   function renderShare(share) {
     const fields = Object.entries(share.fields ?? {}).filter(([, on]) => on).map(([key]) => FIELD_LABELS.get(key) ?? key);
     const countdown = h('span', { class: 'muted small share-expiry', dataset: { expiresAt: share.expiresAt ?? '' } }, expiryText(share.expiresAt));
-    return h('li', { class: 'row between share-active-item' },
-      h('div', { class: 'stack share-active-meta' },
-        h('span', { class: 'small' }, `${share.id} · tạo ${formatDateTime(share.createdAt)}`),
-        h('span', { class: 'muted small' }, `${fields.join(', ') || 'Không có trường'} · ${Number(share.resultCount) || 0} kết quả`),
-        countdown),
-      button('Thu hồi', () => void revoke(share), { variant: 'ghost danger' }));
+    const editor = createShareExpiryEditor(share, refreshActive);
+    return h('li', { class: 'stack share-active-item' },
+      h('div', { class: 'row between' },
+        h('div', { class: 'stack share-active-meta' },
+          h('span', { class: 'small' }, `${share.id} · tạo ${formatDateTime(share.createdAt)}`),
+          h('span', { class: 'muted small' }, `${fields.join(', ') || 'Không có trường'} · ${Number(share.resultCount) || 0} kết quả`),
+          countdown),
+        h('div', { class: 'row share-active-actions' },
+          editor.toggle,
+          button('Thu hồi', () => void revoke(share), { variant: 'ghost danger' }))),
+      editor.panel);
   }
 
   async function refreshActive() {
@@ -165,6 +181,7 @@ export async function openTaskShareDialog(task) {
 
   timer = setInterval(() => {
     activeList.querySelectorAll('.share-expiry').forEach((el) => { el.textContent = expiryText(el.dataset.expiresAt); });
+    hoursField.refresh(); // keep the new link's expiry preview and media warning current
   }, COUNTDOWN_MS);
   await refreshActive();
 }

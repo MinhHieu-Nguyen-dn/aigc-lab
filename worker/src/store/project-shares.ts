@@ -1,5 +1,5 @@
 /**
- * Project share links in D1: same token scheme, lifetime and "active" rule as task links
+ * Project share links in D1: same token scheme, lifetime rules and "active" rule as task links
  * (store/task-shares.ts), but one row covers several tasks of a project. Expired, revoked and
  * unknown links are indistinguishable to callers (all come back as null or 404).
  */
@@ -7,7 +7,8 @@ import type { ProjectShareSnapshot } from "../lib/task-share-snapshot.ts";
 import { all, first, run, newId, nowIso } from "../lib/d1.ts";
 import { generateShareToken, hashShareToken, isShareTokenFormat } from "../lib/share-token.ts";
 import type { WorkerContext } from "../context.ts";
-import { SHARE_TTL_MS, type CreatedShare } from "./task-shares.ts";
+import { expiryAfter } from "../lib/share-expiry.ts";
+import type { CreatedShare } from "./task-shares.ts";
 
 interface ProjectShareRow {
   id: string; token_hash: string; project_id: string; snapshot: string; created_at: string; expires_at: string; revoked_at: string | null;
@@ -18,11 +19,11 @@ export interface ProjectShareSummary {
 }
 export interface ActiveProjectShare { id: string; snapshot: ProjectShareSnapshot; expiresAt: string }
 
-export async function insertProjectShare(ctx: WorkerContext, projectId: string, snapshot: ProjectShareSnapshot): Promise<CreatedShare> {
+export async function insertProjectShare(ctx: WorkerContext, projectId: string, snapshot: ProjectShareSnapshot, hours: number): Promise<CreatedShare> {
   const id = newId("psh");
   const token = generateShareToken();
   const createdAt = nowIso();
-  const expiresAt = new Date(Date.parse(createdAt) + SHARE_TTL_MS).toISOString();
+  const expiresAt = expiryAfter(createdAt, hours);
   await run(ctx.db,
     "INSERT INTO project_shares (id, token_hash, project_id, snapshot, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
     id, await hashShareToken(token), projectId, JSON.stringify(snapshot), createdAt, expiresAt);

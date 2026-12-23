@@ -15,7 +15,7 @@ function newestFirst(runs) {
 
 /**
  * @param {object[]} runs — run objects as returned by GET /api/tasks/:tid/runs
- * @returns {{el: HTMLElement, selected: () => {runId: string, modelKey: string}[]}}
+ * @returns {{el: HTMLElement, selected: () => {runId: string, modelKey: string}[], oldestSelectedAt: () => (string|null)}}
  */
 export function createShareResultPicker(runs) {
   const sorted = newestFirst(Array.isArray(runs) ? runs : []);
@@ -30,7 +30,7 @@ export function createShareResultPicker(runs) {
         type: 'checkbox',
         checked: run.id === latestRunId && SUCCESS_STATUSES.has(result.status),
       });
-      rows.push({ checkbox, runId: run.id, modelKey: result.modelKey });
+      rows.push({ checkbox, runId: run.id, modelKey: result.modelKey, createdAt: run.createdAt });
       list.append(h('li', {},
         h('label', { class: 'check-field share-result-row' },
           checkbox,
@@ -53,5 +53,8 @@ export function createShareResultPicker(runs) {
   return {
     el,
     selected: () => rows.filter((row) => row.checkbox.checked).map(({ runId, modelKey }) => ({ runId, modelKey })),
+    /** Run time of the oldest checked result: its media is the first to leave storage. */
+    oldestSelectedAt: () => rows.filter((row) => row.checkbox.checked && row.createdAt)
+      .reduce((oldest, row) => (oldest === null || toEpochMs(row.createdAt) < toEpochMs(oldest) ? row.createdAt : oldest), null),
   };
 }

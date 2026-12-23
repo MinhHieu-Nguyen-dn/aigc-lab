@@ -390,6 +390,10 @@ dialog.modal::backdrop { background: rgba(10, 12, 18, .5); }
 .share-active h4 { margin: 0; }
 .share-active-item { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .share-active-meta { gap: 2px; }
+.share-active-actions { gap: 6px; flex-wrap: nowrap; }
+.share-hours-row { align-items: center; gap: 6px; flex-wrap: wrap; }
+.share-hours-input { width: 90px; }
+.share-expiry-editor { border-top: 1px dashed var(--border); padding-top: 8px; gap: 6px; }
 .project-share-task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
 .project-share-task { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; gap: 8px; }
 .project-share-task-head { align-items: center; }

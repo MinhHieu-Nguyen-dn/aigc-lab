@@ -18,6 +18,7 @@ const DEFAULT_ON = new Set(['prompt', 'params', 'refs']);
  * @param {{id: string, name: string, kind?: string}} task
  * @param {() => void} onChange — called whenever the selection of this task may have changed
  * @returns {{el: HTMLElement, task: object, included: () => boolean, ready: () => boolean,
+ *   oldestSelectedAt: () => (string|null),
  *   selection: () => {taskId: string, fields: object, results: object[]}}}
  */
 export function createProjectShareTaskSection(task, onChange) {
@@ -84,6 +85,7 @@ export function createProjectShareTaskSection(task, onChange) {
     included: () => include.checked,
     ready: () => !!picker,
     failed: () => failed,
+    oldestSelectedAt: () => (picker ? picker.oldestSelectedAt() : null),
     selection: () => ({
       taskId: task.id,
       fields: Object.fromEntries((fieldBoxes ?? []).map(({ key, box }) => [key, box.checked])),

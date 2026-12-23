@@ -9,6 +9,7 @@ import type { WorkerContext } from "../context.ts";
 import { getProject, getProjectTasksByIds } from "../store/projects.ts";
 import { insertProjectShare, listActiveProjectShares } from "../store/project-shares.ts";
 import { AssetTable, buildTaskSection, type ProjectShareSnapshot } from "../lib/task-share-snapshot.ts";
+import { parseShareHours } from "../lib/share-expiry.ts";
 import { loadSelectedRunsByTask, parseShareSelection, type Selection } from "./task-shares.ts";
 
 /** Per-link limits: tasks per link and results across all tasks (each task keeps its own 50). */
@@ -47,7 +48,9 @@ export function parseProjectShareSelection(body: Record<string, unknown>): Proje
 export function registerProjectShareRoutes(router: Router<WorkerContext>): void {
   router
     .add("POST", "/api/projects/:pid/shares", async (req, p, ctx) => {
-      const selection = parseProjectShareSelection(await readJsonBody(req));
+      const body = await readJsonBody(req);
+      const selection = parseProjectShareSelection(body);
+      const hours = parseShareHours(body.hours);
       const project = await getProject(ctx, p.pid!);
       // Fixed query count whatever the task count: the Free plan allows 50 D1 queries per request.
       const loaded = await getProjectTasksByIds(ctx, project.id, selection.tasks.map((t) => t.taskId));
@@ -59,7 +62,7 @@ export function registerProjectShareRoutes(router: Router<WorkerContext>): void 
       if (new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > MAX_SNAPSHOT_BYTES) {
         throw new HttpError(400, "This link would be too large; share fewer results or untick long fields");
       }
-      const share = await insertProjectShare(ctx, project.id, snapshot);
+      const share = await insertProjectShare(ctx, project.id, snapshot, hours);
       const url = `${new URL(req.url).origin}/?share=${share.token}`;
       return json({ id: share.id, token: share.token, url, expiresAt: share.expiresAt, createdAt: share.createdAt }, 201);
     })

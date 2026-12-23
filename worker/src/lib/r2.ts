@@ -1,6 +1,6 @@
 /**
  * R2 blob adapter (the Worker's filesystem replacement). All created/uploaded assets live
- * under the `assets/` prefix, which an R2 lifecycle rule expires after 72 hours; seeded
+ * under the `assets/` prefix, which an R2 lifecycle rule expires after 8 days; seeded
  * canvas demos live under `demos/` and never expire. Large bodies stream end to end.
  */
 export const ASSETS_PREFIX = "assets/";

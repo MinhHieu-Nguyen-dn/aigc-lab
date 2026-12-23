@@ -7,8 +7,7 @@ import type { ShareFields, ShareSnapshot } from "../lib/task-share-snapshot.ts";
 import { all, first, run, newId, nowIso } from "../lib/d1.ts";
 import { generateShareToken, hashShareToken, isShareTokenFormat } from "../lib/share-token.ts";
 import type { WorkerContext } from "../context.ts";
-
-export const SHARE_TTL_MS = 72 * 3600_000;
+import { expiryAfter } from "../lib/share-expiry.ts";
 
 interface ShareRow {
   id: string; token_hash: string; task_id: string; snapshot: string; created_at: string; expires_at: string; revoked_at: string | null;
@@ -18,11 +17,12 @@ export interface CreatedShare { id: string; token: string; createdAt: string; ex
 export interface ShareSummary { id: string; createdAt: string; expiresAt: string; fields: ShareFields; resultCount: number }
 export interface ActiveShare { id: string; snapshot: ShareSnapshot; expiresAt: string }
 
-export async function insertShare(ctx: WorkerContext, taskId: string, snapshot: ShareSnapshot): Promise<CreatedShare> {
+/** `hours` is the link lifetime, already validated by parseShareHours. */
+export async function insertShare(ctx: WorkerContext, taskId: string, snapshot: ShareSnapshot, hours: number): Promise<CreatedShare> {
   const id = newId("sh");
   const token = generateShareToken();
   const createdAt = nowIso();
-  const expiresAt = new Date(Date.parse(createdAt) + SHARE_TTL_MS).toISOString();
+  const expiresAt = expiryAfter(createdAt, hours);
   await run(ctx.db,
     "INSERT INTO task_shares (id, token_hash, task_id, snapshot, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
     id, await hashShareToken(token), taskId, JSON.stringify(snapshot), createdAt, expiresAt);
