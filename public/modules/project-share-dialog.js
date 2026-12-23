@@ -45,7 +45,7 @@ export async function openProjectShareDialog(project) {
   const activeList = h('ul', { class: 'share-active-list' });
   const createBtn = button('Tạo link', () => void create(), { variant: 'primary' });
   const sections = tasks.map((task) => createProjectShareTaskSection(task, updateSummary));
-  const hoursField = createShareHoursField({ oldestSelectedAt: oldestPickedAt });
+  const hoursField = createShareHoursField({ oldestSelectedAt: oldestPickedAt, onChange: () => showError('') });
 
   body.append(
     tasks.length

@@ -36,13 +36,14 @@ function hoursInput(value, label) {
 }
 
 /**
- * @param {{oldestSelectedAt?: () => (string|null)}} opts — creation time of the oldest selected result
+ * @param {{oldestSelectedAt?: () => (string|null), onChange?: () => void}} opts — creation time of the
+ *   oldest selected result; onChange runs whenever the user edits the hours (typing or a quick button)
  * @returns {{el: HTMLElement, hours: () => (number|null), refresh: () => void}}
  */
-export function createShareHoursField({ oldestSelectedAt } = {}) {
+export function createShareHoursField({ oldestSelectedAt, onChange } = {}) {
   const input = hoursInput(DEFAULT_SHARE_HOURS, 'Hiệu lực của link (giờ)');
   const note = h('p', { class: 'field-note share-hours-note', 'aria-live': 'polite' });
-  const quick = QUICK_HOURS.map((hours) => button(`${hours}h`, () => { input.value = String(hours); refresh(); }, { variant: 'ghost' }));
+  const quick = QUICK_HOURS.map((hours) => button(`${hours}h`, () => { input.value = String(hours); refresh(); onChange?.(); }, { variant: 'ghost' }));
 
   /** Write the note only when it changes, so the aria-live region is not re-announced every tick. */
   function setNote(text, kind) {
@@ -67,7 +68,7 @@ export function createShareHoursField({ oldestSelectedAt } = {}) {
     }
   }
 
-  input.addEventListener('input', refresh);
+  input.addEventListener('input', () => { refresh(); onChange?.(); });
   refresh();
   const el = h('div', { class: 'field share-hours' },
     h('span', { class: 'field-label' }, `Hiệu lực (giờ, ${MIN_HOURS}–${MAX_HOURS})`),

@@ -71,7 +71,7 @@ export async function openTaskShareDialog(task) {
 
   const fieldBoxes = FIELDS.map(([key, label]) => ({ key, box: h('input', { type: 'checkbox', checked: true }), label }));
   const picker = createShareResultPicker(runs);
-  const hoursField = createShareHoursField({ oldestSelectedAt: picker.oldestSelectedAt });
+  const hoursField = createShareHoursField({ oldestSelectedAt: picker.oldestSelectedAt, onChange: () => showError('') });
   // Picker buttons set .checked without a change event; re-check the media warning after any click.
   picker.el.addEventListener('change', hoursField.refresh);
   picker.el.addEventListener('click', () => queueMicrotask(hoursField.refresh));
