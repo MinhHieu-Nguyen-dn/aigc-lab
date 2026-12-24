@@ -1,6 +1,6 @@
 -- Read-only share links for one task: a frozen JSON snapshot of the selected inputs/results,
 -- addressed by the SHA-256 of a random bearer token (the raw token is never stored).
--- Links expire 72 hours after creation and can be revoked one by one.
+-- Links expire 72 hours after creation by default (1-168, editable) and can be revoked one by one.
 CREATE TABLE IF NOT EXISTS task_shares (
   id TEXT PRIMARY KEY,
   token_hash TEXT NOT NULL UNIQUE,

@@ -1,6 +1,6 @@
 /**
  * R2 storage layout for ad canvas runs: live runs under `assets/canvas/<run>/<file>`
- * (72h lifecycle) and seeded demos under `demos/<run>/<file>` (permanent). Names are
+ * (8-day lifecycle) and seeded demos under `demos/<run>/<file>` (permanent). Names are
  * validated by the shared canvas-names rules before any key is built.
  */
 import { ASSETS_PREFIX, DEMOS_PREFIX } from "../lib/r2.ts";

@@ -1,7 +1,7 @@
 /**
  * Authenticated share-link management: create a frozen snapshot link for a task, list the
- * task's active links (never their tokens), and revoke one. The raw token is returned once,
- * in the create response.
+ * task's active links (never their tokens), change a link's lifetime and revoke one (the last
+ * two for task and project links alike). The raw token is returned once, in the create response.
  */
 import { HttpError, isRecord, json, readJsonBody } from "../lib/http.ts";
 import { all } from "../lib/d1.ts";
@@ -11,6 +11,8 @@ import type { WorkerContext } from "../context.ts";
 import { getTask } from "../store/projects.ts";
 import { insertShare, listActiveShares, revokeShare } from "../store/task-shares.ts";
 import { revokeProjectShare } from "../store/project-shares.ts";
+import { updateShareExpiry } from "../store/share-expiry.ts";
+import { parseShareHours } from "../lib/share-expiry.ts";
 import { SHARE_FIELD_KEYS, buildShareSnapshot, type SelectedRun, type ShareFields } from "../lib/task-share-snapshot.ts";
 
 /** Bounds the D1 IN-list (100 bound parameters per query) and the snapshot size. */
@@ -88,16 +90,26 @@ export async function loadSelectedRuns(ctx: WorkerContext, taskId: string, selec
 export function registerTaskShareRoutes(router: Router<WorkerContext>): void {
   router
     .add("POST", "/api/tasks/:tid/shares", async (req, p, ctx) => {
-      const selection = parseShareSelection(await readJsonBody(req));
+      const body = await readJsonBody(req);
+      const selection = parseShareSelection(body);
+      const hours = parseShareHours(body.hours);
       const task = await getTask(ctx, p.tid!);
       const runs = await loadSelectedRuns(ctx, task.id, selection.results);
-      const share = await insertShare(ctx, task.id, buildShareSnapshot(task, selection.fields, runs));
+      const share = await insertShare(ctx, task.id, buildShareSnapshot(task, selection.fields, runs), hours);
       const url = `${new URL(req.url).origin}/?share=${share.token}`;
       return json({ id: share.id, token: share.token, url, expiresAt: share.expiresAt, createdAt: share.createdAt }, 201);
     })
     .add("GET", "/api/tasks/:tid/shares", async (_req, p, ctx) => {
       await getTask(ctx, p.tid!);
       return json({ shares: await listActiveShares(ctx, p.tid!) });
+    })
+    .add("PATCH", "/api/shares/:id", async (req, p, ctx) => {
+      // Body {hours}: the link's total lifetime counted from its creation (1-168).
+      const body = await readJsonBody(req);
+      if (body.hours === undefined || body.hours === null) throw new HttpError(400, "'hours' is required");
+      const updated = await updateShareExpiry(ctx, p.id!, parseShareHours(body.hours));
+      if (!updated) throw new HttpError(404, "Share not found");
+      return json(updated);
     })
     .add("DELETE", "/api/shares/:id", async (_req, p, ctx) => {
       // One revoke endpoint for both kinds of link: ids are unique across the two tables.
