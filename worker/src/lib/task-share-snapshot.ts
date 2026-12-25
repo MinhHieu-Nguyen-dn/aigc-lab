@@ -104,6 +104,9 @@ function shareMedia(result: ModelResult, assets: AssetTable): ShareMedia[] {
     if (asset !== null) media.push({ asset, kind: "image", width: image.width, height: image.height });
   }
   for (const video of result.videos ?? []) {
+    // A slowed edit is internal: it is left out until its speed is restored, and the slow copy
+    // kept next to a restored video (`slowed`) is never copied into a link.
+    if (video.restore) continue;
     const asset = assets.add(video.url);
     if (asset === null) continue;
     media.push({

@@ -11,6 +11,7 @@ import { WORKER_TRANSLATION_UPLOAD_MAX_BYTES } from "./translation/input-upload.
 export function registerCapabilitiesRoutes(router: Router<WorkerContext>): void {
   router.add("GET", "/api/capabilities", () =>
     json({ deployment: "workers", runDriver: "client", credentialsManaged: true, historyZip: "client", refUpload: "raw", taskShare: true, projectShare: true,
+      slowDownEdit: true,
       // Raw-body upload of translation inputs; the Free plan's 100 MB request cap bounds videos.
       translationUpload: "raw", translationUploadMaxMb: { image: WORKER_TRANSLATION_UPLOAD_MAX_BYTES.image / 1024 / 1024, video: WORKER_TRANSLATION_UPLOAD_MAX_BYTES.video / 1024 / 1024 } }));
 }
