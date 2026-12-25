@@ -95,7 +95,7 @@ export function registerTaskShareRoutes(router: Router<WorkerContext>): void {
       const hours = parseShareHours(body.hours);
       const task = await getTask(ctx, p.tid!);
       const runs = await loadSelectedRuns(ctx, task.id, selection.results);
-      const share = await insertShare(ctx, task.id, buildShareSnapshot(task, selection.fields, runs), hours);
+      const share = await insertShare(ctx, buildShareSnapshot(task, selection.fields, runs), { taskId: task.id, ...selection }, hours);
       const url = `${new URL(req.url).origin}/?share=${share.token}`;
       return json({ id: share.id, token: share.token, url, expiresAt: share.expiresAt, createdAt: share.createdAt }, 201);
     })

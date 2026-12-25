@@ -128,6 +128,17 @@ a result was created; the share dialogs warn when older media would expire befor
   `DELETE /api/shares/:id` revokes either kind. Creating a link uses a fixed number of D1 queries
   whatever the task count, to stay within the free plan's per-request limits
   ([worker/src/routes/project-shares.ts](../worker/src/routes/project-shares.ts)).
+- **Editing a share link's content** (`shareContentEdit: true`, Worker only): "Sửa nội dung" on an
+  active link of either kind reads `GET /api/shares/:id/content` and saves with
+  `PUT /api/shares/:id/content`, whose body has the same `tasks` as creating a project link. Saving
+  freezes the current data of the selected tasks again; the URL and expiry do not change. Tasks must
+  belong to the link's project, and revoked or expired links answer 404. A task link that ends up
+  with other tasks is shown like a project link, project name included, but is still listed under,
+  and deleted with, the task it was created for. The selection is stored in the `selection` column
+  of both share tables (migration `0006`, which must be applied before deploying this version).
+  For older links it is recovered from the snapshot; tasks or results that were deleted or cannot
+  be identified are returned in `missing`, and the dialog warns that saving drops them
+  ([worker/src/lib/share-selection.ts](../worker/src/lib/share-selection.ts)).
 - **Access gate.** Sessions are HMAC tokens with a server-side **7-day expiry** (rotating
   `ACCESS_PASSWORD` revokes every session). Failed logins are throttled per IP in D1:
   **10 failures in 15 minutes lock the IP out for 15 minutes**, with the same response as a
