@@ -12,6 +12,7 @@ import type { RunInputs } from "./run-store.ts";
 import { getVideoCatalog, type VideoCatalogModel, type VideoMode } from "./video-catalog-store.ts";
 import { detectVideoMode } from "./video-mode-detection.ts";
 import { parseStoredVideoParams } from "./video-params-validation.ts";
+import { slowDownPlan } from "./video-slow-down.ts";
 import { planVideoModel, type VideoGenerationInputs, type VideoModelPlan } from "./video-payload-builder.ts";
 
 export interface CompiledVideoTask {
@@ -21,6 +22,8 @@ export interface CompiledVideoTask {
   genInputs: VideoGenerationInputs;
   models: VideoCatalogModel[];
   plans: Map<string, VideoModelPlan>;
+  /** The reference to send as a slowed copy, when slow-down is on. */
+  slow: ReturnType<typeof slowDownPlan>;
 }
 
 export interface VideoCompileResponse {
@@ -39,6 +42,7 @@ export function compileVideoTask(ctx: AppContext, tid: string, requestedModels?:
   const seed = validateSeed(task.seed);
   const videoParams = parseStoredVideoParams(JSON.stringify(task.videoParams));
   const mode = detectVideoMode(task.refs, videoParams.taskType);
+  const slow = slowDownPlan(task.refs, videoParams);
   // Default templates: validates chips and gives the stored, model-neutral compiled text.
   const compiledText = compileVideoPrompt(task.prompt, task.refs);
   if (!compiledText.trim()) throw new HttpError(400, "Prompt is empty");
@@ -51,7 +55,7 @@ export function compileVideoTask(ctx: AppContext, tid: string, requestedModels?:
     prompt: task.prompt, negativePrompt: task.negativePrompt, seed, promptExtend: task.promptExtend, videoParams, mode, refs: task.refs,
   };
   const plans = new Map(models.map((m) => [m.key, planVideoModel(m, genInputs)]));
-  return { task, mode, inputs, genInputs, models, plans };
+  return { task, mode, inputs, genInputs, models, plans, slow };
 }
 
 export function toVideoCompileResponse(compiled: CompiledVideoTask): VideoCompileResponse {
