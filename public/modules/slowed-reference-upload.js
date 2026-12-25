@@ -6,7 +6,7 @@ import { api, enc } from './api-client.js';
 import { promptRefs, refMedia } from './video-mode-detection.js';
 import { activeSlowDown, normalizeVideoParams } from './video-model-eligibility.js';
 import { fetchVideoBytes, videoBlob } from './video-file-transfer.js';
-import { slowDownMp4 } from './video-retime.js';
+import { restoreSpeedMp4, slowDownMp4 } from './video-retime.js';
 
 /**
  * Uploads the slowed copy when the task needs one (resolves at once otherwise). Throws an Error
@@ -25,6 +25,8 @@ export async function uploadSlowedReference(task, onProgress = () => {}) {
   const source = await fetchVideoBytes(ref.url, 'The reference video');
   onProgress(`Slowing the reference video ${factor}×…`);
   const slowed = slowDownMp4(source, factor);
+  // Rehearse the restore now: a source it cannot handle (its sound, for one) must fail before the paid run.
+  restoreSpeedMp4(slowed, source, factor);
   onProgress('Uploading the slowed video…');
   const query = new URLSearchParams({ refId: ref.id, factor: String(factor) });
   await api.post(`/api/tasks/${enc(task.id)}/slow-input?${query}`, videoBlob(slowed));

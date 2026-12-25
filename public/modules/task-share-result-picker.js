@@ -37,11 +37,14 @@ export function createShareResultPicker(runs, preselected) {
   for (const run of sorted) {
     for (const result of run.results ?? []) {
       if (!result?.modelKey) continue;
+      // Until its speed is restored there is no final video, so a link would show this result empty.
+      const pending = Boolean(result.videos?.[0]?.restore);
       const checkbox = h('input', {
         type: 'checkbox',
-        checked: saved
+        disabled: pending,
+        checked: !pending && (saved
           ? saved.has(JSON.stringify([run.id, result.modelKey]))
-          : run.id === latestRunId && SUCCESS_STATUSES.has(result.status),
+          : run.id === latestRunId && SUCCESS_STATUSES.has(result.status)),
       });
       rows.push({ checkbox, runId: run.id, modelKey: result.modelKey, createdAt: run.createdAt });
       list.append(h('li', {},
@@ -49,11 +52,12 @@ export function createShareResultPicker(runs, preselected) {
           checkbox,
           h('span', { class: 'share-result-model' }, result.label || result.modelKey),
           h('span', { class: 'muted small' }, formatDateTime(run.createdAt)),
-          statusBadge(result.status))));
+          statusBadge(result.status),
+          pending ? h('span', { class: 'muted small' }, 'đang chờ trả tốc độ, mở task để hoàn tất') : null)));
     }
   }
 
-  const setAll = (checked) => rows.forEach((row) => { row.checkbox.checked = checked; });
+  const setAll = (checked) => rows.forEach((row) => { if (!row.checkbox.disabled) row.checkbox.checked = checked; });
   const el = h('fieldset', { class: 'share-fieldset stack' },
     h('legend', { class: 'field-label' }, 'Kết quả'),
     rows.length

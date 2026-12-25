@@ -5,7 +5,7 @@
  * midway, the result still waits on the server and is picked up when its task is opened again.
  */
 import { api, enc } from './api-client.js';
-import { reportError } from './toast-notifications.js';
+import { reportError, showToast } from './toast-notifications.js';
 import { fetchVideoBytes, videoBlob } from './video-file-transfer.js';
 import { restoreSpeedMp4, videoSeconds } from './video-retime.js';
 
@@ -40,9 +40,15 @@ async function restore(run, result, progress) {
   const source = await fetchVideoBytes(sourceUrl, 'The source video');
   progress('Restoring the original speed and sound…');
   const final = restoreSpeedMp4(edited, source, video.restore.factor);
+  // The final video's own length: it differs from the source when the model cut or extended the edit.
+  const seconds = videoSeconds(final);
+  const expected = videoSeconds(source);
+  if (Math.abs(seconds - expected) > 0.1) {
+    showToast(`The model's edit is not ${video.restore.factor}× the source length, so the final video is ${seconds.toFixed(1)} s instead of ${expected.toFixed(1)} s.`, 'error');
+  }
   progress('Saving the final video…');
   return api.post(
-    `/api/runs/${enc(run.id)}/results/${enc(result.modelKey)}/final?durationSec=${videoSeconds(source)}`,
+    `/api/runs/${enc(run.id)}/results/${enc(result.modelKey)}/final?durationSec=${seconds}`,
     videoBlob(final));
 }
 

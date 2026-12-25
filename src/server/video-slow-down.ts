@@ -67,11 +67,11 @@ export function slowInputTarget(refs: RefJson[], query: URLSearchParams): { ref:
 export const missingSlowInput = (factor: number): HttpError =>
   new HttpError(400, `The slowed ${factor}x copy of the reference video was not uploaded; start the run again`);
 
-/** Validates `?durationSec=`: the source video's length, which only the browser has measured. */
+/** Validates `?durationSec=`: the final video's length, which only the browser has measured. */
 export function restoredSeconds(query: URLSearchParams): number {
   const seconds = Number(query.get("durationSec"));
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_RESTORED_SECONDS) {
-    throw new HttpError(400, "'durationSec' must be the length of the source video in seconds");
+    throw new HttpError(400, "'durationSec' must be the length of the final video in seconds");
   }
   return Math.round(seconds * 1000) / 1000;
 }
