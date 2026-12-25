@@ -4,11 +4,13 @@
  * returned one, handy as the first frame of the next shot), metrics (latency, submit
  * latency, download time, request id, est. cost, mode, upstream task status / id, size,
  * duration, file size), omitted params, error and the collapsible API request.
+ * A slowed edit shows only the speed-restored video as its result; until that exists the card
+ * shows the restore's progress. The model's slow output stays available in a collapsed section.
  * While pending/running it shows an elapsed timer and the upstream task status.
  * Blind mode (`alias` set) shows the alias and hides the API model, timings, cost, usage, the
  * API request, omitted params and error details (both can reveal the model or its family).
  */
-import { h, statusBadge } from './dom-helpers.js';
+import { h, button, statusBadge } from './dom-helpers.js';
 import { formatMs, formatBytes, formatElapsed, toEpochMs } from './format-helpers.js';
 import { jsonDetails } from './compile-request-view.js';
 import { renderRequestDetails } from './request-details.js';
@@ -17,6 +19,7 @@ import { recordRating } from './run-controller.js';
 import { BLIND_HIDDEN_METRICS } from './result-card.js';
 import { blindSafeError } from './compare-blind-mode.js';
 import { usd } from './video-model-checklist.js';
+import { pendingRestore, restoreState, retryRestore } from './restore-speed-controller.js';
 
 const ACTIVE_STATUSES = new Set(['pending', 'running']);
 const present = (v) => v !== null && v !== undefined && v !== '';
@@ -26,10 +29,43 @@ function fileName(url, index) {
   return last || `video-${index + 1}.mp4`;
 }
 
+/** Progress, or the failure with a retry, in place of a video whose speed is not restored yet. */
+function renderRestoring(result, run) {
+  const job = restoreState(run.id, result.modelKey);
+  if (job?.error) {
+    return h('div', { class: 'restore-failed', role: 'alert' },
+      h('p', { class: 'card-error' }, `The original speed could not be restored: ${job.error}`),
+      button('Retry', () => void retryRestore(run, result)));
+  }
+  return h('div', { class: 'card-running', role: 'status' },
+    h('span', { class: 'spinner', 'aria-hidden': 'true' }),
+    h('span', {}, job?.text ?? 'Waiting to restore the original speed…'),
+    h('span', { class: 'muted small' }, 'Keep this page open.'));
+}
+
+/** The model's slow output, for checking only: collapsed, and loaded when opened. */
+function renderSlowed(url, factor, name) {
+  const player = h('video', { controls: true, preload: 'none', playsInline: true, 'aria-label': `${name} · slowed version` });
+  const note = h('p', { class: 'field-note', hidden: true }, 'The slowed version is no longer stored or cannot be played here.');
+  player.addEventListener('error', () => { note.hidden = false; });
+  return h('details', {
+    class: 'slowed-version',
+    onToggle: (e) => {
+      if (e.target.open && !player.src) { player.preload = 'metadata'; player.src = url; }
+      if (!e.target.open) player.pause();
+    },
+  }, h('summary', {}, `Slowed version (before speed restore, ${factor}×)`), player, note);
+}
+
 function renderVideos(result, run, { alias, onRated }) {
   const videos = Array.isArray(result.videos) ? result.videos : [];
   if (!videos.length) return null;
   const name = alias ?? (result.label || result.modelKey);
+  const pending = pendingRestore(result);
+  if (pending) {
+    return h('div', { class: 'card-videos' }, renderRestoring(result, run),
+      pending.expired ? null : renderSlowed(pending.url, pending.restore.factor, name));
+  }
   return h('div', { class: 'card-videos' }, videos.map((video, i) => h('figure', { class: 'card-video' },
     video.expired
       ? h('div', { class: 'card-running', role: 'note' }, h('span', {}, 'Video expired — files on this deployment are kept for 72 hours.'))
@@ -49,7 +85,8 @@ function renderVideos(result, run, { alias, onRated }) {
           onRated: (rating) => { recordRating(run.id, result.modelKey, i, rating); onRated?.(); },
         }),
         video.expired ? null : h('a', { href: video.url, download: fileName(video.url, i) }, 'Download'))),
-    video.lastFrameUrl && !video.expired ? renderLastFrame(video.lastFrameUrl, name, i) : null)));
+    video.lastFrameUrl && !video.expired ? renderLastFrame(video.lastFrameUrl, name, i) : null,
+    video.slowed && !video.expired ? renderSlowed(video.slowed.url, video.slowed.factor, name) : null)));
 }
 
 /** Thumbnail + download link for the clip's last frame (returned on request by HappyWan). */
@@ -62,7 +99,8 @@ function renderLastFrame(url, name, i) {
 }
 
 function renderMetrics(result, blind) {
-  const videos = Array.isArray(result.videos) ? result.videos : [];
+  // The size and length of a slow output waiting for its restore are not those of the result.
+  const videos = Array.isArray(result.videos) && !pendingRestore(result) ? result.videos : [];
   const first = videos[0] ?? {};
   const totalBytes = videos.reduce((sum, v) => sum + (Number(v.bytes) || 0), 0);
   const rows = [

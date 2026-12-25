@@ -10,10 +10,12 @@ import { h, statusBadge } from './dom-helpers.js';
 import { formatMs, formatBytes, formatCost } from './format-helpers.js';
 import { ratedItems } from './run-controller.js';
 import { usd } from './video-model-checklist.js';
+import { pendingRestore } from './restore-speed-controller.js';
 
 const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 function outputSummary(result) {
+  if (pendingRestore(result)) return 'Restoring speed…';
   if (Array.isArray(result.videos) && result.videos.length) {
     const v = result.videos[0];
     return [
