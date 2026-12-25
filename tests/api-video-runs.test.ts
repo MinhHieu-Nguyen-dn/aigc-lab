@@ -45,7 +45,7 @@ describe("video tasks and refs", () => {
   test("kind defaults to image, is immutable, and video tasks carry videoParams", async () => {
     const image = await h.api("POST", `/api/projects/${pid}/tasks`, { name: "img" });
     expect(image.data.kind).toBe("image");
-    expect(image.data.videoParams).toEqual({ resolution: "720P", duration: 5, aspectRatio: "16:9", audio: false, taskType: "auto", returnLastFrame: false, outputFormat: "mp4" });
+    expect(image.data.videoParams).toEqual({ resolution: "720P", duration: 5, aspectRatio: "16:9", audio: false, taskType: "auto", returnLastFrame: false, outputFormat: "mp4", slowDown: 1 });
     const tid = await videoTask("v", { videoParams: { duration: 8 } });
     const task = await h.api("GET", `/api/tasks/${tid}`);
     expect(task.data).toMatchObject({ kind: "video", videoParams: { duration: 8, resolution: "720P" } });

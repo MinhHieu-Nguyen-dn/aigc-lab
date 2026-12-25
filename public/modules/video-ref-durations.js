@@ -27,8 +27,8 @@ function probe(url) {
 }
 
 /**
- * Seconds of each @reference video in ref order, or null while any is still being probed or
- * could not be read. Starts probing unseen URLs.
+ * Seconds of each @reference video in ref order: null while one is still being probed, [NaN] when
+ * one could not be read (no estimate can be made from it). Starts probing unseen URLs.
  */
 export function refVideoSeconds(refs) {
   const videos = promptRefs(refs).filter((r) => refMedia(r) === 'video' && r.url);
@@ -36,8 +36,8 @@ export function refVideoSeconds(refs) {
   for (const ref of videos) {
     if (!cache.has(ref.url)) probe(ref.url);
     const seconds = cache.get(ref.url);
-    if (seconds === undefined) return null; // still probing
-    if (!(seconds > 0)) return NaN; // unreadable: the cost cannot be known
+    if (seconds === null) return null; // still probing
+    if (!(seconds > 0)) return [NaN]; // unreadable: the cost cannot be known
     out.push(seconds);
   }
   return out;

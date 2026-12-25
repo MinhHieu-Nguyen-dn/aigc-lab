@@ -13,7 +13,7 @@ Run the same input on several image or video models and compare the results, wit
 - **Model registry:** add, edit and set default models in the UI.
 - **Translation:** image and video translation through Aidge, from a public URL or, locally, an [uploaded file](docs/reference.md#translation-file-upload) (needs your own Cloudflare R2 bucket).
 - **Ad canvas:** from a product brief to a video ad on a node canvas.
-- **Share a task** (deployed site): a read-only link to the chosen inputs and results, with no password, valid 72 hours by default (1 to 168, editable after creation) and revocable. A project can also be shared as one link covering up to 20 of its tasks.
+- **Share a task** (deployed site): a read-only link to the chosen inputs and results, with no password, valid 72 hours by default (1 to 168, editable after creation) and revocable. A project can also be shared as one link covering up to 20 of its tasks. The tasks, results and fields of an active link can be changed without changing its URL.
 - **History:** every image across projects, with filters, ratings and ZIP export.
 
 Details are in the [reference](docs/reference.md).

@@ -40,6 +40,10 @@ export interface ResultVideo {
   origin?: string;
   /** Stored copy of the video's last frame, when the request asked for it (`return_last_frame`). */
   lastFrameUrl?: string;
+  /** Set while `url` is still the slowed edit: the browser has yet to restore the speed and audio. */
+  restore?: { factor: number };
+  /** The slowed edit as the model returned it, once `url` is the restored video. Never shared. */
+  slowed?: { url: string; factor: number };
   /** Merged in from the ratings table when a run is read; never stored in the result JSON. */
   rating?: "like" | "dislike";
   /** Set on read when the stored file expired (Worker R2 lifecycle); never persisted. */
@@ -96,6 +100,8 @@ export interface RunInputs {
   /** Video runs only. */
   videoParams?: VideoParams;
   mode?: VideoMode;
+  /** Set when the model was given a slowed copy of a reference; `sourceUrl` is this run's copy of the original. */
+  slow?: { refId: string; factor: number; sourceUrl: string };
 }
 
 export interface RunJson {

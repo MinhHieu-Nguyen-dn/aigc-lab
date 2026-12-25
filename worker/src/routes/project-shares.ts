@@ -2,15 +2,18 @@
  * Authenticated project share-link management: one frozen link covering several tasks of a
  * project, each task with its own field selection and chosen results. Lists active links
  * (never their tokens); revoking goes through DELETE /api/shares/:id like task links.
+ * Also reads and replaces the content of an active link of either kind (/api/shares/:id/content).
  */
 import { HttpError, isRecord, json, readJsonBody } from "../lib/http.ts";
 import type { Router } from "../../../src/server/router.ts";
+import type { ProjectJson } from "../../../src/server/project-task-store.ts";
 import type { WorkerContext } from "../context.ts";
-import { getProject, getProjectTasksByIds } from "../store/projects.ts";
+import { getProject, getProjectTasksByIds, getTask } from "../store/projects.ts";
 import { insertProjectShare, listActiveProjectShares } from "../store/project-shares.ts";
-import { AssetTable, buildTaskSection, type ProjectShareSnapshot } from "../lib/task-share-snapshot.ts";
+import { findEditableShare, loadShareContent, replaceShareContent, type EditableShare } from "../store/share-content.ts";
+import { AssetTable, buildShareSnapshot, buildTaskSection, type AnyShareSnapshot, type ProjectShareSnapshot } from "../lib/task-share-snapshot.ts";
 import { parseShareHours } from "../lib/share-expiry.ts";
-import { loadSelectedRunsByTask, parseShareSelection, type Selection } from "./task-shares.ts";
+import { loadSelectedRuns, loadSelectedRunsByTask, parseShareSelection, type Selection } from "./task-shares.ts";
 
 /** Per-link limits: tasks per link and results across all tasks (each task keeps its own 50). */
 export const MAX_SHARED_TASKS = 20;
@@ -45,6 +48,31 @@ export function parseProjectShareSelection(body: Record<string, unknown>): Proje
   return { tasks };
 }
 
+function assertSnapshotSize(snapshot: AnyShareSnapshot): void {
+  if (new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > MAX_SNAPSHOT_BYTES) {
+    throw new HttpError(400, "This link would be too large; share fewer results or untick long fields");
+  }
+}
+
+/** Freezes the selected tasks from their current data; 400 when a task is not in the project. */
+async function snapshotProject(ctx: WorkerContext, project: ProjectJson, selection: ProjectSelection): Promise<ProjectShareSnapshot> {
+  // Fixed query count whatever the task count: the Free plan allows 50 D1 queries per request.
+  const loaded = await getProjectTasksByIds(ctx, project.id, selection.tasks.map((t) => t.taskId));
+  const runsByTask = await loadSelectedRunsByTask(ctx, selection.tasks);
+  const assets = new AssetTable();
+  const tasks = selection.tasks.map((entry, i) => buildTaskSection(loaded[i]!, entry.fields, runsByTask.get(entry.taskId)!, assets));
+  return { v: 2, projectName: project.name, assets: assets.paths, tasks };
+}
+
+/** New snapshot of an edited link: a task link covering just its own task stays a plain task link. */
+async function snapshotEdited(ctx: WorkerContext, share: EditableShare, selection: ProjectSelection): Promise<AnyShareSnapshot> {
+  const [only] = selection.tasks;
+  if (selection.tasks.length === 1 && only!.taskId === share.ownTaskId) {
+    return buildShareSnapshot(await getTask(ctx, only!.taskId), only!.fields, await loadSelectedRuns(ctx, only!.taskId, only!.results));
+  }
+  return snapshotProject(ctx, await getProject(ctx, share.projectId), selection);
+}
+
 export function registerProjectShareRoutes(router: Router<WorkerContext>): void {
   router
     .add("POST", "/api/projects/:pid/shares", async (req, p, ctx) => {
@@ -52,22 +80,29 @@ export function registerProjectShareRoutes(router: Router<WorkerContext>): void 
       const selection = parseProjectShareSelection(body);
       const hours = parseShareHours(body.hours);
       const project = await getProject(ctx, p.pid!);
-      // Fixed query count whatever the task count: the Free plan allows 50 D1 queries per request.
-      const loaded = await getProjectTasksByIds(ctx, project.id, selection.tasks.map((t) => t.taskId));
-      const runsByTask = await loadSelectedRunsByTask(ctx, selection.tasks);
-      const assets = new AssetTable();
-      const tasks: ProjectShareSnapshot["tasks"] = selection.tasks.map((entry, i) =>
-        buildTaskSection(loaded[i]!, entry.fields, runsByTask.get(entry.taskId)!, assets));
-      const snapshot: ProjectShareSnapshot = { v: 2, projectName: project.name, assets: assets.paths, tasks };
-      if (new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > MAX_SNAPSHOT_BYTES) {
-        throw new HttpError(400, "This link would be too large; share fewer results or untick long fields");
-      }
-      const share = await insertProjectShare(ctx, project.id, snapshot, hours);
+      const snapshot = await snapshotProject(ctx, project, selection);
+      assertSnapshotSize(snapshot);
+      const share = await insertProjectShare(ctx, project.id, snapshot, selection.tasks, hours);
       const url = `${new URL(req.url).origin}/?share=${share.token}`;
       return json({ id: share.id, token: share.token, url, expiresAt: share.expiresAt, createdAt: share.createdAt }, 201);
     })
     .add("GET", "/api/projects/:pid/shares", async (_req, p, ctx) => {
       await getProject(ctx, p.pid!);
       return json({ shares: await listActiveProjectShares(ctx, p.pid!) });
+    })
+    .add("GET", "/api/shares/:id/content", async (_req, p, ctx) => {
+      const share = await findEditableShare(ctx, p.id!);
+      if (!share) throw new HttpError(404, "Share not found");
+      return json({ projectId: share.projectId, ...(await loadShareContent(ctx, share)) });
+    })
+    .add("PUT", "/api/shares/:id/content", async (req, p, ctx) => {
+      // Body like the project-link create call. Token and expiry stay as they are.
+      const selection = parseProjectShareSelection(await readJsonBody(req));
+      const share = await findEditableShare(ctx, p.id!);
+      if (!share) throw new HttpError(404, "Share not found");
+      const snapshot = await snapshotEdited(ctx, share, selection);
+      assertSnapshotSize(snapshot);
+      if (!(await replaceShareContent(ctx, share, snapshot, selection.tasks))) throw new HttpError(404, "Share not found");
+      return json({ id: share.id, createdAt: share.createdAt, expiresAt: share.expiresAt });
     });
 }

@@ -24,6 +24,7 @@ import { SUBMIT_RETRY_BASE_MS } from "./video-task-client.ts";
 import { DEFAULT_VIDEO_POLL_INTERVAL_MS, resumeVideoPolling, stopVideoPolling } from "./video-task-poller.ts";
 import { registerLeaderboardRoutes } from "./routes/leaderboard-routes.ts";
 import { registerCapabilitiesRoutes } from "./routes/capabilities-routes.ts";
+import { registerVideoSlowDownRoutes } from "./routes/video-slow-down-routes.ts";
 import { createCanvasHandler } from "./routes/canvas-routes.ts";
 
 export interface AppOptions {
@@ -73,6 +74,7 @@ export function buildRouter(): Router {
   registerTranslationUploadRoutes(router);
   registerLeaderboardRoutes(router);
   registerCapabilitiesRoutes(router);
+  registerVideoSlowDownRoutes(router);
   return router;
 }
 

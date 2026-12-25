@@ -4,8 +4,11 @@
  * Layout:
  *   <images>/studio.db, <images>/credentials.json
  *   <images>/projects/<pid>/tasks/<tid>/refs/<refId>.<ext>
+ *   <images>/projects/<pid>/tasks/<tid>/slow/<refId>-x<factor>.<ext>          (slowed ref uploaded for the next run)
  *   <images>/projects/<pid>/tasks/<tid>/runs/<runId>/<modelKey>-<i>.<ext>
+ *   <images>/projects/<pid>/tasks/<tid>/runs/<runId>/<modelKey>-0-final.<ext>  (edit restored to its original speed)
  *   <images>/projects/<pid>/tasks/<tid>/runs/<runId>/inputs/<refId>.<ext>   (video run ref snapshot)
+ *   <images>/projects/<pid>/tasks/<tid>/runs/<runId>/slowed/<refId>.<ext>     (slowed ref sent to the model)
  * Only files under `projects/` are ever exposed via `/files/*`.
  */
 import { resolve, sep, relative } from "node:path";
@@ -20,6 +23,10 @@ export function taskDir(imagesDir: string, pid: string, tid: string): string {
 
 export function refsDir(imagesDir: string, pid: string, tid: string): string {
   return resolve(taskDir(imagesDir, pid, tid), "refs");
+}
+
+export function slowInputsDir(imagesDir: string, pid: string, tid: string): string {
+  return resolve(taskDir(imagesDir, pid, tid), "slow");
 }
 
 export function runDir(imagesDir: string, pid: string, tid: string, runId: string): string {

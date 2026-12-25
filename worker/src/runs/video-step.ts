@@ -21,7 +21,7 @@ import type { WorkerContext } from "../context.ts";
 import { modelStudioAuth, type ModelStudioAuth } from "../context.ts";
 import { getVideoCatalog } from "../store/catalog.ts";
 import { claimVideoSubmit, findRunResult, markResultInterrupted, markRunDoneIfFinished, runExists, saveResult, touchResultPoll } from "../store/runs.ts";
-import { runPrefix, snapshotDataUri, type SnapshotRef } from "./snapshot.ts";
+import { runPrefix, slowedKey, snapshotDataUri, type SnapshotRef } from "./snapshot.ts";
 import { uploadSnapshotToOss } from "./oss-upload.ts";
 import { fetchPolicy, type UploadPolicy } from "../../../src/server/upload-policy.ts";
 import { inlinesImageRefs } from "../../../src/server/video-catalog-optional-fields.ts";
@@ -30,12 +30,14 @@ const MAX_VIDEO_TASK_AGE_MS = 24 * 60 * 60_000;
 const VIDEO_POLL_GIVE_UP_MS = 30 * 60_000;
 const RETRYABLE_POLL_STATUSES = [401, 403];
 
-function snapshotFor(prefix: string, ref: VideoInputRef): SnapshotRef {
+/** `slowRefId` names the reference whose slowed copy is sent instead of the original. */
+function snapshotFor(prefix: string, ref: VideoInputRef, slowRefId?: string): SnapshotRef {
+  if (ref.id === slowRefId) return { key: slowedKey(prefix, ref) };
   const ext = (ref.filename.match(/\.[a-z0-9]+$/i)?.[0] ?? "").toLowerCase();
   return { key: assetKey(prefix + "inputs/" + ref.id + ext) };
 }
 
-async function resolveUrls(ctx: WorkerContext, auth: ModelStudioAuth, model: VideoCatalogModel, apiModel: string, prefix: string, refs: VideoInputRef[]): Promise<{ urls: Map<string, string>; ossResolve: boolean }> {
+async function resolveUrls(ctx: WorkerContext, auth: ModelStudioAuth, model: VideoCatalogModel, apiModel: string, prefix: string, refs: VideoInputRef[], slowRefId?: string): Promise<{ urls: Map<string, string>; ossResolve: boolean }> {
   const urls = new Map<string, string>();
   const isWanImage = (ref: VideoInputRef) => inlinesImageRefs(model) && ref.media === "image";
   // One policy fetch for the whole submit instead of one per ref (subrequest budget).
@@ -44,7 +46,7 @@ async function resolveUrls(ctx: WorkerContext, auth: ModelStudioAuth, model: Vid
     policy = await fetchPolicy(auth.endpoint, auth.apiKey, apiModel, AbortSignal.timeout(30_000));
   }
   for (const ref of refs) {
-    const source = snapshotFor(prefix, ref);
+    const source = snapshotFor(prefix, ref, slowRefId);
     if (isWanImage(ref)) {
       urls.set(ref.id, await snapshotDataUri(ctx, source));
     } else {
@@ -84,7 +86,7 @@ async function submitVideo(ctx: WorkerContext, runId: string, modelKey: string, 
   let result: ModelResult = { ...found.result, status: "running", submitRetry: undefined };
   let persisted = false;
   try {
-    const { urls, ossResolve } = await resolveUrls(ctx, auth, model, result.apiModel, prefix, genInputs.refs);
+    const { urls, ossResolve } = await resolveUrls(ctx, auth, model, result.apiModel, prefix, genInputs.refs, found.inputs.slow?.refId);
     const { body } = buildVideoBody(model, genInputs, (ref) => urls.get(ref.id)!);
     const shown = buildVideoBody(model, genInputs, abbreviatedRefUrl).body;
     result = { ...result, request: describeVideoRequest(auth.endpoint, shown, ossResolve) };
@@ -212,6 +214,7 @@ async function completeVideo(ctx: WorkerContext, runId: string, found: NonNullab
     videos: [{
       url: fileUrlFor(rel), bytes, ...(durationSec !== undefined ? { durationSec } : {}), origin: originOf(out.videoUrl),
       ...(lastFrameRel ? { lastFrameUrl: fileUrlFor(lastFrameRel) } : {}),
+      ...(found.inputs.slow ? { restore: { factor: found.inputs.slow.factor } } : {}),
     }],
     ...(estCost !== undefined ? { estCost } : {}),
   }, leaseToken);

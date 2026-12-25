@@ -9,9 +9,13 @@ import { api, enc, asArray } from './api-client.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { flushAutosave } from './task-autosave.js';
 import { syncUrl } from './url-routes.js';
+import { connectSpeedRestore, restoreFinishedResults } from './restore-speed-controller.js';
+import { uploadSlowedReference } from './slowed-reference-upload.js';
 
 const polling = new Set();
 const stepping = new Set();
+/** Tasks whose run is being prepared or submitted, so a second click cannot start another. */
+const starting = new Set();
 
 /** Free-plan deployments execute one model per step request; the poll loop drives them. */
 async function driveStep(runId) {
@@ -61,6 +65,8 @@ function upsertRun(run) {
   else state.runs.unshift(run);
 }
 
+connectSpeedRestore({ onRun: upsertRun, onChange: () => emit('runs') });
+
 function summarize(run) {
   const results = run.results ?? [];
   const ok = results.filter((r) => r.status === 'ok').length;
@@ -91,6 +97,7 @@ export function pollRun(runId, { video = false } = {}) {
       failures = 0;
       upsertRun(run);
       emit('runs');
+      void restoreFinishedResults(run);
       if (isVideoRun(run)) interval = VIDEO_POLL_MS;
       if (!isFinished(run) && state.capabilities?.runDriver === 'client') void driveStep(runId);
       if (isFinished(run)) {
@@ -129,13 +136,28 @@ export async function loadRuns(taskId) {
     // deep link to an unknown run no longer leaves a stale /runs/<unknown> segment behind.
     syncUrl('replace', state.selectedRunId);
     runs.filter((r) => !isFinished(r)).forEach((r) => pollRun(r.id, { video: isVideoRun(r) }));
+    // Results whose page was closed before their speed restore finished.
+    runs.forEach((r) => void restoreFinishedResults(r));
   } catch (err) {
     reportError(err, 'Could not load run history');
   }
 }
 
-/** Save pending edits, start a run for the selected models, select it and poll it. */
-export async function startRun(task) {
+/**
+ * Save pending edits, upload the slowed reference when the edit uses one, start a run for the
+ * selected models, select it and poll it. `onProgress` receives the preparation step shown to the user.
+ */
+export async function startRun(task, { onProgress } = {}) {
+  if (starting.has(task.id)) return;
+  starting.add(task.id);
+  try {
+    await submitRun(task, onProgress);
+  } finally {
+    starting.delete(task.id);
+  }
+}
+
+async function submitRun(task, onProgress) {
   if (!(task.models ?? []).length) {
     showToast('Select at least one model to run.', 'error');
     return;
@@ -145,6 +167,7 @@ export async function startRun(task) {
     return;
   }
   try {
+    await uploadSlowedReference(task, onProgress);
     const run = await api.post(`/api/tasks/${enc(task.id)}/runs`, { models: task.models });
     upsertRun(run);
     state.selectedRunId = run.id;

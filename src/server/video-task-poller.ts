@@ -139,6 +139,7 @@ async function completeVideo(ctx: AppContext, runId: string, found: { result: Mo
     videos: [{
       url: fileUrl(ctx.imagesDir, dest), bytes, ...(durationSec !== undefined ? { durationSec } : {}), origin: originOf(out.videoUrl),
       ...(lastFrameUrl ? { lastFrameUrl } : {}),
+      ...(found.inputs.slow ? { restore: { factor: found.inputs.slow.factor } } : {}),
     }],
     ...(estCost !== undefined ? { estCost } : {}),
   });

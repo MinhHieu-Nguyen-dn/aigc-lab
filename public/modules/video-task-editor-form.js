@@ -76,7 +76,21 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
 
   const modeBadge = h('span', { class: 'badge mode-badge', 'aria-live': 'polite' });
   const modeNote = h('span', { class: 'small muted' });
-  const runBtn = button('Run', () => onRun(), { variant: 'primary' });
+  const runBtn = button('Run', () => void run(), { variant: 'primary' });
+  const runStatus = h('span', { class: 'small muted', role: 'status' });
+  let starting = false;
+  /** Preparing a slowed edit takes a while: say what is happening and block a second click. */
+  async function run() {
+    starting = true;
+    updateActions();
+    try {
+      await onRun({ onProgress: (text) => { runStatus.textContent = text; } });
+    } finally {
+      starting = false;
+      runStatus.textContent = '';
+      updateActions();
+    }
+  }
   const compileBtn = button('View request', () => onCompile());
 
   const currentMode = () => detectVideoMode(task.refs, normalizeVideoParams(task.videoParams).taskType);
@@ -107,7 +121,7 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
   function updateActions() {
     const none = !(task.models ?? []).length;
     const { error } = currentMode();
-    runBtn.disabled = none || Boolean(error);
+    runBtn.disabled = none || Boolean(error) || starting;
     compileBtn.disabled = none;
     runBtn.title = error ?? (none ? 'Select at least one model' : 'Run all selected models in parallel');
   }
@@ -144,7 +158,7 @@ export function createVideoTaskEditorForm(task, { onRun, onCompile }) {
     h('div', { class: 'editor-side stack' },
       params.el,
       models.el,
-      h('div', { class: 'row actions' }, compileBtn, runBtn)));
+      h('div', { class: 'row actions' }, runStatus, compileBtn, runBtn)));
 
   return {
     el,

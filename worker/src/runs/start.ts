@@ -11,7 +11,7 @@ import { modelStudioAuth } from "../context.ts";
 import { getTask } from "../store/projects.ts";
 import { getRun, insertRun } from "../store/runs.ts";
 import { compileImageTask, compileVideoTask } from "./compile.ts";
-import { snapshotRefs } from "./snapshot.ts";
+import { assertSlowInput, snapshotRefs, snapshotSlowInput } from "./snapshot.ts";
 
 export async function startRun(ctx: WorkerContext, tid: string, requestedModels?: unknown): Promise<RunJson> {
   const task = await getTask(ctx, tid);
@@ -40,8 +40,11 @@ async function startVideoRun(ctx: WorkerContext, tid: string, requestedModels?: 
   const compiled = await compileVideoTask(ctx, tid, requestedModels);
   const auth = modelStudioAuth(ctx);
   if (!auth) throw new HttpError(400, "No API key configured; set credentials before running");
+  const { slow } = compiled;
+  if (slow) await assertSlowInput(ctx, compiled.task, slow);
   const runId = newId("run");
   await snapshotRefs(ctx, compiled.task.projectId, tid, runId, compiled.inputs.refs);
+  const inputs = slow ? { ...compiled.inputs, slow: await snapshotSlowInput(ctx, compiled.task, runId, slow) } : compiled.inputs;
   const results: ModelResult[] = compiled.models.map((m) => {
     const plan = compiled.plans.get(m.key)!;
     return {
@@ -50,6 +53,6 @@ async function startVideoRun(ctx: WorkerContext, tid: string, requestedModels?: 
     };
   });
   const runnable = compiled.models.some((m) => compiled.plans.get(m.key)!.ok);
-  await insertRun(ctx, runId, tid, compiled.inputs, results, runnable ? "running" : "done");
+  await insertRun(ctx, runId, tid, inputs, results, runnable ? "running" : "done");
   return getRun(ctx, runId);
 }

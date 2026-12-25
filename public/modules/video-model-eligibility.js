@@ -6,12 +6,14 @@
 import { countRefsByMedia, isLastFrameOnly, VIDEO_TASK_TYPES } from './video-mode-detection.js';
 
 export const DEFAULT_VIDEO_PARAMS = Object.freeze({
-  resolution: '720P', duration: 5, aspectRatio: '16:9', audio: false, taskType: 'auto', returnLastFrame: false, outputFormat: 'mp4',
+  resolution: '720P', duration: 5, aspectRatio: '16:9', audio: false, taskType: 'auto', returnLastFrame: false, outputFormat: 'mp4', slowDown: 1,
 });
 export const DURATION_LIMITS = Object.freeze({ min: 1, max: 45 });
 /** Duration -1: the model picks the length (models with `supportsSmartDuration`). */
 export const SMART_DURATION = -1;
 export const VIDEO_OUTPUT_FORMATS = ['mp4', 'mov'];
+/** How many times slower the source of an edit can be made for the model; 1 (off) is not listed. */
+export const SLOW_DOWN_FACTORS = [1.25, 1.5, 1.75, 2];
 /** Modes whose @references may include videos that are billed as input seconds. */
 const REFERENCE_MODES = ['r2v', 'edit', 'extend'];
 /** Display order only; the selectable values come from the catalog models (see optionUnion). */
@@ -35,8 +37,12 @@ export function normalizeVideoParams(value) {
     taskType: VIDEO_TASK_TYPES.includes(v.taskType) ? v.taskType : DEFAULT_VIDEO_PARAMS.taskType,
     returnLastFrame: Boolean(v.returnLastFrame),
     outputFormat: VIDEO_OUTPUT_FORMATS.includes(v.outputFormat) ? v.outputFormat : DEFAULT_VIDEO_PARAMS.outputFormat,
+    slowDown: SLOW_DOWN_FACTORS.includes(v.slowDown) ? v.slowDown : DEFAULT_VIDEO_PARAMS.slowDown,
   };
 }
+
+/** The slow-down setting survives a change of task type but only applies to edits (1 = off). */
+export const activeSlowDown = (params) => (params.taskType === 'edit' ? params.slowDown ?? 1 : 1);
 
 /**
  * Union of a model array field ('resolutions' | 'aspectRatios') over `models`, in a stable
@@ -108,7 +114,7 @@ export function videoPricePerSecond(model, params) {
  * Estimated USD cost of one run of this model, or null when unpriced or the length is unknown.
  * `refVideoSeconds` lists the lengths of the @reference videos in order (null while one is not yet
  * probed): models with `inputPricePerSecond` bill those seconds too, and an edit's output is as long
- * as its source (the first video). Smart duration (-1) has no length to price before the run.
+ * as its source (the first video). A slowed edit is billed for the slowed seconds. Smart duration (-1) has no length to price before the run.
  */
 export function estimateVideoCost(model, params, { mode = null, refVideoSeconds = [] } = {}) {
   const price = videoPricePerSecond(model, params);
@@ -118,7 +124,8 @@ export function estimateVideoCost(model, params, { mode = null, refVideoSeconds 
   // Ref video lengths matter only when they set the output length or are billed as input.
   const known = REFERENCE_MODES.includes(mode) ? refVideoSeconds : [];
   if (known === null && needsSeconds) return null;
-  const videos = known ?? [];
+  const slow = mode === 'edit' ? activeSlowDown(params) : 1;
+  const videos = (known ?? []).map((seconds) => seconds * slow);
   const outputSec = mode === 'edit' ? videos[0] : params.duration;
   if (!(outputSec > 0)) return null;
   const inputCost = Number.isFinite(inPrice) ? inPrice * videos.reduce((a, b) => a + b, 0) : 0;

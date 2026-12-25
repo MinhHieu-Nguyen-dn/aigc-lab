@@ -3,29 +3,32 @@
  * token; it is "active" only while not revoked and before expires_at. Expired, revoked and
  * unknown links are indistinguishable to callers (all come back as null).
  */
-import type { ShareFields, ShareSnapshot } from "../lib/task-share-snapshot.ts";
+import { SHARE_FIELD_KEYS, type AnyShareSnapshot, type ShareFields, type ShareSnapshot } from "../lib/task-share-snapshot.ts";
+import { snapshotSections, type ShareTaskSelection } from "../lib/share-selection.ts";
 import { all, first, run, newId, nowIso } from "../lib/d1.ts";
 import { generateShareToken, hashShareToken, isShareTokenFormat } from "../lib/share-token.ts";
 import type { WorkerContext } from "../context.ts";
 import { expiryAfter } from "../lib/share-expiry.ts";
+import { serializeShareSelection } from "./share-content.ts";
 
 interface ShareRow {
   id: string; token_hash: string; task_id: string; snapshot: string; created_at: string; expires_at: string; revoked_at: string | null;
 }
 
 export interface CreatedShare { id: string; token: string; createdAt: string; expiresAt: string }
-export interface ShareSummary { id: string; createdAt: string; expiresAt: string; fields: ShareFields; resultCount: number }
-export interface ActiveShare { id: string; snapshot: ShareSnapshot; expiresAt: string }
+/** An edited task link can cover several tasks; `fields` then lists what is shared for at least one of them. */
+export interface ShareSummary { id: string; createdAt: string; expiresAt: string; fields: ShareFields; resultCount: number; taskCount: number; taskNames: string[] }
+export interface ActiveShare { id: string; snapshot: AnyShareSnapshot; expiresAt: string }
 
 /** `hours` is the link lifetime, already validated by parseShareHours. */
-export async function insertShare(ctx: WorkerContext, taskId: string, snapshot: ShareSnapshot, hours: number): Promise<CreatedShare> {
+export async function insertShare(ctx: WorkerContext, snapshot: ShareSnapshot, selection: ShareTaskSelection, hours: number): Promise<CreatedShare> {
   const id = newId("sh");
   const token = generateShareToken();
   const createdAt = nowIso();
   const expiresAt = expiryAfter(createdAt, hours);
   await run(ctx.db,
-    "INSERT INTO task_shares (id, token_hash, task_id, snapshot, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-    id, await hashShareToken(token), taskId, JSON.stringify(snapshot), createdAt, expiresAt);
+    "INSERT INTO task_shares (id, token_hash, task_id, snapshot, selection, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    id, await hashShareToken(token), selection.taskId, JSON.stringify(snapshot), serializeShareSelection([selection]), createdAt, expiresAt);
   return { id, token, createdAt, expiresAt };
 }
 
@@ -35,10 +38,12 @@ export async function listActiveShares(ctx: WorkerContext, taskId: string): Prom
     "SELECT * FROM task_shares WHERE task_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC, rowid DESC",
     taskId, nowIso());
   return rows.map((r) => {
-    const snapshot = JSON.parse(r.snapshot) as ShareSnapshot;
+    const sections = snapshotSections(JSON.parse(r.snapshot) as AnyShareSnapshot);
     return {
-      id: r.id, createdAt: r.created_at, expiresAt: r.expires_at, fields: snapshot.fields,
-      resultCount: snapshot.groups.reduce((sum, g) => sum + g.results.length, 0),
+      id: r.id, createdAt: r.created_at, expiresAt: r.expires_at,
+      fields: Object.fromEntries(SHARE_FIELD_KEYS.map((k) => [k, sections.some((s) => s.fields[k])])) as ShareFields,
+      resultCount: sections.reduce((sum, s) => sum + s.groups.reduce((n, g) => n + g.results.length, 0), 0),
+      taskCount: sections.length, taskNames: sections.map((s) => s.taskName),
     };
   });
 }
@@ -58,5 +63,5 @@ export async function findActiveShare(ctx: WorkerContext, token: string): Promis
     "SELECT * FROM task_shares WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?",
     await hashShareToken(token), nowIso());
   if (!row) return null;
-  return { id: row.id, snapshot: JSON.parse(row.snapshot) as ShareSnapshot, expiresAt: row.expires_at };
+  return { id: row.id, snapshot: JSON.parse(row.snapshot) as AnyShareSnapshot, expiresAt: row.expires_at };
 }

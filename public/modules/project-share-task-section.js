@@ -1,11 +1,11 @@
 /**
- * One task row of the project share dialog: a checkbox to include the task and, once ticked,
+ * One task row of the multi-task share form: a checkbox to include the task and, once ticked,
  * that task's own field checkboxes and result picker. Runs are fetched the first time the task
- * is ticked, so opening the dialog costs no request per task.
+ * is ticked, so opening the dialog costs no request per task. When editing a link, its tasks start
+ * ticked with their saved fields and results, and are loaded at once.
  */
 import { h, clear, loadingState } from './dom-helpers.js';
-import { createShareResultPicker } from './task-share-result-picker.js';
-import { taskRuns } from './task-share-dialog.js';
+import { createShareResultPicker, taskRuns } from './task-share-result-picker.js';
 
 export const PROJECT_SHARE_FIELDS = [
   ['prompt', 'Prompt'], ['model', 'Model'], ['params', 'Params'],
@@ -17,13 +17,15 @@ const DEFAULT_ON = new Set(['prompt', 'params', 'refs']);
 /**
  * @param {{id: string, name: string, kind?: string}} task
  * @param {() => void} onChange — called whenever the selection of this task may have changed
+ * @param {{fields: object, results: object[]}} [preset] — saved selection of a link being edited
  * @returns {{el: HTMLElement, task: object, included: () => boolean, ready: () => boolean,
+ *   failed: () => boolean,
  *   oldestSelectedAt: () => (string|null),
  *   selection: () => {taskId: string, fields: object, results: object[]}}}
  */
-export function createProjectShareTaskSection(task, onChange) {
-  const include = h('input', { type: 'checkbox' });
-  const detail = h('div', { class: 'stack project-share-task-detail', hidden: true });
+export function createProjectShareTaskSection(task, onChange, preset) {
+  const include = h('input', { type: 'checkbox', checked: !!preset });
+  const detail = h('div', { class: 'stack project-share-task-detail', hidden: !preset });
   const count = h('span', { class: 'muted small' });
   let fieldBoxes = null;
   let picker = null;
@@ -48,11 +50,11 @@ export function createProjectShareTaskSection(task, onChange) {
 
   async function load() {
     failed = false;
-    detail.append(loadingState());
+    clear(detail).append(loadingState());
     try {
       const runs = await taskRuns(task.id);
-      fieldBoxes = PROJECT_SHARE_FIELDS.map(([key, label]) => ({ key, label, box: h('input', { type: 'checkbox', checked: DEFAULT_ON.has(key) }) }));
-      picker = createShareResultPicker(runs);
+      fieldBoxes = PROJECT_SHARE_FIELDS.map(([key, label]) => ({ key, label, box: h('input', { type: 'checkbox', checked: preset ? preset.fields?.[key] === true : DEFAULT_ON.has(key) }) }));
+      picker = createShareResultPicker(runs, preset?.results);
       clear(detail).append(
         h('fieldset', { class: 'share-fieldset' },
           h('legend', { class: 'field-label' }, 'Nội dung'),
@@ -78,6 +80,8 @@ export function createProjectShareTaskSection(task, onChange) {
   // Picker buttons set .checked without a change event; re-count after any click inside.
   detail.addEventListener('change', () => { refreshCount(); onChange(); });
   detail.addEventListener('click', () => queueMicrotask(() => { refreshCount(); onChange(); }));
+
+  if (preset) loading = load();
 
   return {
     el,
