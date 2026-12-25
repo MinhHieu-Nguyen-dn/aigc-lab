@@ -149,7 +149,7 @@ function finishEdits(track, edits, lead, content) {
 }
 
 /** Bytes used by `count` samples starting at `first`, from `stsz` / `stz2` (or the PCM frame layout). */
-function sampleSizer(stbl, isAudio) {
+export function sampleSizer(stbl, isAudio) {
   const stsd = need(stbl, 'stsd').data;
   const stsz = child(stbl, 'stsz');
   if (stsz) {
@@ -187,7 +187,7 @@ function sampleSizer(stbl, isAudio) {
 }
 
 /** Chunks of a track: `[{track, index, offset, size, time}]` (`time` in seconds, for interleaving). */
-function readChunks(track, isAudio) {
+export function readChunks(track, isAudio) {
   const { file, trak } = track;
   const stbl = stblOf(trak);
   const wide = child(stbl, 'co64');
