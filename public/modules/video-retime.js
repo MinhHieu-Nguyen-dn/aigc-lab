@@ -1,7 +1,8 @@
 /**
  * Lossless speed change of MP4 / MOV files, for the edit slow-down feature: only the time tables
- * are rewritten, the encoded frames are copied as they are (no re-encode, no WebCodecs, no server
- * processing). Works in the browser and in tests: Uint8Array in, Uint8Array out.
+ * are rewritten, the encoded frames are copied as they are (no re-encode, no server processing).
+ * Slowing a source whose frame rate would end up too low re-encodes instead (video-slow-encode.js).
+ * Works in the browser and in tests: Uint8Array in, Uint8Array out.
  *
  * Supported: ordinary (non-fragmented) files with one main video track. Anything else throws an
  * Error whose message can be shown to the user.

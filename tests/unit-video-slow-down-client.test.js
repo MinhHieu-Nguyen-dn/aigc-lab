@@ -37,7 +37,12 @@ const task = (videoParams, refs = [{ id: 'r1', role: 'ref', media: 'video', file
 test('an edit with slow-down uploads a slower copy of its reference video', async () => {
   answers = { '/files/in.mp4': tinyVideo(), '/api/tasks/t1/slow-input': {} };
   const steps = [];
-  await uploadSlowedReference(task({ taskType: 'edit', slowDown: 1.5 }), (text) => steps.push(text));
+  // 10 frames a second slowed is under the 24 models accept, so frames must be added: WebCodecs does
+  // that in the browser and is stood in for here.
+  const reencoded = [];
+  const reencode = async (bytes, factor) => { reencoded.push(factor); return slowDownMp4(bytes, factor); };
+  await uploadSlowedReference(task({ taskType: 'edit', slowDown: 1.5 }), (text) => steps.push(text), { reencode });
+  expect(reencoded).toEqual([1.5]);
   expect(posts().map((c) => c.path)).toEqual(['/api/tasks/t1/slow-input?refId=r1&factor=1.5']);
   expect(videoSeconds(await bodyBytes(posts()[0]))).toBeCloseTo(1.5, 2);
   expect(steps).toHaveLength(3);

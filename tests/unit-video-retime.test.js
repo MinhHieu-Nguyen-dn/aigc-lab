@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { restoreSpeedMp4, slowDownMp4, videoSeconds } from '../public/modules/video-retime.js';
+import { needsMoreFrames, readVideoSamples, sourceFps, writeEncodedVideo } from '../public/modules/video-slow-samples.js';
 
 const hasFfmpeg = Boolean(Bun.which('ffmpeg') && Bun.which('ffprobe'));
 const dir = mkdtempSync(join(tmpdir(), 'video-retime-'));
@@ -153,4 +154,41 @@ test('files that are not MP4 / MOV are refused with a readable message', () => {
   for (const bytes of [new Uint8Array(0), new TextEncoder().encode('hello world, not a video'), new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5])]) {
     expect(() => slowDownMp4(bytes, 1.5)).toThrow('Source video: This file is not an MP4 or MOV video.');
   }
+});
+
+describe.skipIf(!hasFfmpeg)('slowing with repeated frames', () => {
+  const h264 = (args = []) => ['-c:v', 'libx264', '-bf', '0', '-g', '12', ...args];
+
+  test('only sources that would drop out of 24-60 frames a second need more frames', () => {
+    const at30 = clip({ fps: 30, args: h264() });
+    expect(sourceFps(at30)).toBeCloseTo(30, 2);
+    expect(needsMoreFrames(at30, 1.25)).toBe(false);
+    for (const factor of [1.5, 1.75, 2]) expect(needsMoreFrames(at30, factor)).toBe(true);
+    expect(needsMoreFrames(clip({ fps: 24, args: h264() }), 1.25)).toBe(true);
+    expect(needsMoreFrames(clip({ fps: 60, args: h264() }), 2)).toBe(false);
+  });
+
+  test('frames are read with their shown times, also with B-frames', () => {
+    const { samples, content, config } = readVideoSamples(clip({ args: ['-c:v', 'libx264', '-bf', '3'] }));
+    expect(config).toMatchObject({ codedWidth: 192, codedHeight: 108 });
+    expect(config.codec).toMatch(/^avc1\.[0-9a-f]{6}$/);
+    expect(content).toBeCloseTo(3, 2);
+    const times = samples.map((s) => s.time).sort((a, b) => a - b);
+    expect(times).toHaveLength(72);
+    times.forEach((t, i) => expect(t).toBeCloseTo(i / 24, 3));
+    expect(samples[0].key).toBe(true);
+  });
+
+  test('encoded frames are written as a playable video-only file that restores to the source', () => {
+    const source = clip({ args: h264() });
+    const { samples, config } = readVideoSamples(source);
+    // The source's own frames stand in for an encoder's output.
+    const bytes = writeEncodedVideo(source, { chunks: samples, description: config.description, fps: 16 });
+    const written = probe(bytes);
+    expect(written.streams).toEqual(['video']);
+    expect(written.frames).toBe(samples.length);
+    expect(written.videoSeconds).toBeCloseTo(4.5, 2); // 1.5× as long as the 3 s source
+    expect(packetHashes(written.path, 'v')).toEqual(packetHashes(save(source), 'v'));
+    expect(videoSeconds(restoreSpeedMp4(bytes, source, 1.5))).toBeCloseTo(3, 2);
+  });
 });
