@@ -2,7 +2,8 @@
  * "Chia sẻ" dialog of a task (deployed site only): pick which fields and which run results go into
  * a read-only snapshot, create a share link (POST /api/tasks/:tid/shares) and copy it, list the
  * task's active links (GET /api/tasks/:tid/shares) with their expiry, change a link's lifetime
- * (PATCH /api/shares/:id) and revoke one (DELETE /api/shares/:id). The link URL is returned only once, at creation.
+ * (PATCH /api/shares/:id) or content (share-content-edit-dialog.js) and
+ * revoke one (DELETE /api/shares/:id). The link URL is returned only once, at creation.
  */
 import { h, clear, button, loadingState } from './dom-helpers.js';
 import { api, enc, asArray } from './api-client.js';
@@ -10,8 +11,9 @@ import { state } from './app-state.js';
 import { openModal, confirmAction } from './modal-dialogs.js';
 import { reportError, showToast } from './toast-notifications.js';
 import { formatDateTime, toEpochMs } from './format-helpers.js';
-import { createShareResultPicker } from './task-share-result-picker.js';
+import { createShareResultPicker, taskRuns } from './task-share-result-picker.js';
 import { createShareHoursField, createShareExpiryEditor } from './share-expiry-controls.js';
+import { shareContentEditButton } from './share-content-edit-dialog.js';
 
 const FIELDS = [
   ['prompt', 'Prompt'], ['model', 'Model'], ['params', 'Params'],
@@ -32,12 +34,6 @@ export function expiryText(expiresAt) {
   const minutes = Math.floor(left / 60_000);
   const hours = Math.floor(minutes / 60);
   return hours ? `Hết hạn sau ${hours} giờ ${minutes % 60} phút` : `Hết hạn sau ${Math.max(minutes, 1)} phút`;
-}
-
-/** Run history of the task: the loaded list when it belongs to this task, otherwise fetched. */
-export async function taskRuns(taskId) {
-  if (state.runsTaskId === taskId && !state.runsLoading) return state.runs;
-  return asArray(await api.get(`/api/tasks/${enc(taskId)}/runs`), 'runs');
 }
 
 /** Copy `text`; when the clipboard API is unavailable or refused, select the input instead. */
@@ -155,14 +151,17 @@ export async function openTaskShareDialog(task) {
   function renderShare(share) {
     const fields = Object.entries(share.fields ?? {}).filter(([, on]) => on).map(([key]) => FIELD_LABELS.get(key) ?? key);
     const countdown = h('span', { class: 'muted small share-expiry', dataset: { expiresAt: share.expiresAt ?? '' } }, expiryText(share.expiresAt));
+    // An edited task link can cover several tasks of the project.
+    const names = Number(share.taskCount) > 1 && Array.isArray(share.taskNames) ? ` · ${share.taskNames.length} task: ${share.taskNames.join(', ')}` : '';
     const editor = createShareExpiryEditor(share, refreshActive);
     return h('li', { class: 'stack share-active-item' },
       h('div', { class: 'row between' },
         h('div', { class: 'stack share-active-meta' },
           h('span', { class: 'small' }, `${share.id} · tạo ${formatDateTime(share.createdAt)}`),
-          h('span', { class: 'muted small' }, `${fields.join(', ') || 'Không có trường'} · ${Number(share.resultCount) || 0} kết quả`),
+          h('span', { class: 'muted small' }, `${fields.join(', ') || 'Không có trường'} · ${Number(share.resultCount) || 0} kết quả${names}`),
           countdown),
         h('div', { class: 'row share-active-actions' },
+          shareContentEditButton(share, refreshActive),
           editor.toggle,
           button('Thu hồi', () => void revoke(share), { variant: 'ghost danger' }))),
       editor.panel);
