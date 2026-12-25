@@ -50,6 +50,7 @@ export function renderRunInputs(run) {
         ['Mode', inputs.mode ? String(inputs.mode).toUpperCase() : '—'],
         ['Resolution', vp?.resolution],
         ['Duration', vp?.duration !== undefined ? `${vp.duration} s` : undefined],
+        ['Slow-down', inputs.slow ? `${inputs.slow.factor}×` : 'off'],
         ['Aspect ratio', vp?.aspectRatio],
         ['Audio', vp ? (vp.audio ? 'on' : 'off') : undefined],
       ]

@@ -40,6 +40,17 @@ export async function saveResult(ctx: WorkerContext, runId: string, result: Mode
   return (res.meta.changes ?? 0) > 0;
 }
 
+/**
+ * Swaps in the speed-restored video. The write only applies while the result still waits for it, so
+ * of two browsers restoring the same result exactly one wins. Returns false for the other.
+ */
+export async function commitRestoredVideo(ctx: WorkerContext, runId: string, restored: ModelResult): Promise<boolean> {
+  const res = await run(ctx.db,
+    "UPDATE run_results SET data = ? WHERE run_id = ? AND model_key = ? AND json_extract(data, '$.videos[0].restore.factor') IS NOT NULL",
+    JSON.stringify(storedResult(restored)), runId, restored.modelKey);
+  return (res.meta.changes ?? 0) > 0;
+}
+
 export async function runExists(ctx: WorkerContext, runId: string): Promise<boolean> {
   return !!(await first(ctx.db, "SELECT 1 FROM runs WHERE id = ?", runId));
 }

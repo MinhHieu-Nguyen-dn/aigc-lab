@@ -6,7 +6,8 @@
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_VIDEO_CATALOG } from '../src/server/video-catalog-defaults.ts';
 import { usesAspectRatio as serverUsesAspectRatio } from '../src/server/video-payload-families.ts';
-import { DEFAULT_VIDEO_PARAMS, estimateVideoCost, normalizeVideoParams, usesAspectRatio, videoModelProblems } from '../public/modules/video-model-eligibility.js';
+import { SLOW_DOWN_FACTORS as SERVER_FACTORS } from '../src/server/video-slow-down.ts';
+import { DEFAULT_VIDEO_PARAMS, SLOW_DOWN_FACTORS, estimateVideoCost, normalizeVideoParams, usesAspectRatio, videoModelProblems } from '../public/modules/video-model-eligibility.js';
 import { detectVideoMode } from '../public/modules/video-mode-detection.js';
 import { detectVideoMode as serverDetectVideoMode } from '../src/server/video-mode-detection.ts';
 import { hasLongFormStructure, longFormTemplate, needsLongForm } from '../public/modules/video-long-form-prompt.js';
@@ -85,6 +86,21 @@ describe('HappyWan options (client)', () => {
     const params = { ...DEFAULT_VIDEO_PARAMS, resolution: '720P', duration: 5 };
     expect(estimateVideoCost(unbilled, params, { mode: 'r2v', refVideoSeconds: null })).toBeCloseTo(0.7);
     expect(estimateVideoCost(unbilled, params, { mode: 'edit', refVideoSeconds: null })).toBeNull();
+  });
+
+  test('slow-down multiplies the billed seconds of an edit only', () => {
+    const prime = model('happywan-prime');
+    const edit = { ...DEFAULT_VIDEO_PARAMS, resolution: '720P', duration: 5, taskType: 'edit', slowDown: 1.5 };
+    expect(estimateVideoCost(prime, edit, { mode: 'edit', refVideoSeconds: [10] })).toBeCloseTo(15 * 0.14 + 15 * 0.084);
+    const auto = { ...edit, taskType: 'auto' };
+    expect(estimateVideoCost(prime, auto, { mode: 'r2v', refVideoSeconds: [4] })).toBeCloseTo(5 * 0.14 + 4 * 0.084);
+  });
+
+  test('slow-down is off by default and accepts only the offered factors', () => {
+    expect(normalizeVideoParams({}).slowDown).toBe(1);
+    expect(normalizeVideoParams({ slowDown: 1.75 }).slowDown).toBe(1.75);
+    for (const bad of [3, '1.5', null, 0]) expect(normalizeVideoParams({ slowDown: bad }).slowDown).toBe(1);
+    expect([1, ...SLOW_DOWN_FACTORS]).toEqual([...SERVER_FACTORS]);
   });
 
   test('long-form hint: over 20 s or smart length, unless the prompt has timed segments', () => {

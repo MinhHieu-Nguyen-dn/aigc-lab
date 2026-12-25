@@ -1,6 +1,6 @@
 /**
- * Video task parameters (resolution, duration, aspect ratio, audio, and the HappyWan options task type,
- * return last frame and output format): defaults, lenient parsing of the
+ * Video task parameters (resolution, duration, aspect ratio, audio, the HappyWan options task type,
+ * return last frame and output format, and the slow-down factor for edits): defaults, lenient parsing of the
  * stored JSON column and strict validation of PATCH input (partial merge). Model-specific limits are
  * checked later per model by the video payload planner, not here.
  */
@@ -8,6 +8,7 @@ import { HttpError, isRecord } from "./http-utils.ts";
 import {
   MAX_VIDEO_DURATION, SMART_DURATION, VIDEO_ASPECT_RATIOS, VIDEO_RESOLUTIONS, type VideoAspectRatio, type VideoResolution,
 } from "./video-catalog-store.ts";
+import { isSlowDownFactor, SLOW_DOWN_FACTORS } from "./video-slow-down.ts";
 
 /** `auto` picks the mode from the references; `edit` / `extend` send `reference_task_type`. */
 export const VIDEO_TASK_TYPES = ["auto", "edit", "extend"] as const;
@@ -25,10 +26,12 @@ export interface VideoParams {
   /** Ask for the final frame as an image (`return_last_frame`), for chaining shots. */
   returnLastFrame: boolean;
   outputFormat: VideoOutputFormat;
+  /** Edits only: how much the reference video is slowed before the model edits it (1 = off). Never sent upstream. */
+  slowDown: number;
 }
 
 export const DEFAULT_VIDEO_PARAMS: VideoParams = {
-  resolution: "720P", duration: 5, aspectRatio: "16:9", audio: false, taskType: "auto", returnLastFrame: false, outputFormat: "mp4",
+  resolution: "720P", duration: 5, aspectRatio: "16:9", audio: false, taskType: "auto", returnLastFrame: false, outputFormat: "mp4", slowDown: 1,
 };
 
 function checkField(params: VideoParams, key: keyof VideoParams, value: unknown): void {
@@ -59,6 +62,10 @@ function checkField(params: VideoParams, key: keyof VideoParams, value: unknown)
     case "outputFormat":
       if (!VIDEO_OUTPUT_FORMATS.includes(value as VideoOutputFormat)) throw new HttpError(400, `'videoParams.outputFormat' must be one of: ${VIDEO_OUTPUT_FORMATS.join(", ")}`);
       params.outputFormat = value as VideoOutputFormat;
+      return;
+    case "slowDown":
+      if (!isSlowDownFactor(value)) throw new HttpError(400, `'videoParams.slowDown' must be one of: ${SLOW_DOWN_FACTORS.join(", ")}`);
+      params.slowDown = value;
   }
 }
 

@@ -10,11 +10,14 @@ import { renderRatingButtons } from './image-rating-buttons.js';
 import { recordRating } from './run-controller.js';
 import { createSyncedVideoControls } from './synced-video-controls.js';
 import { blindSafeError } from './compare-blind-mode.js';
+import { pendingRestore } from './restore-speed-controller.js';
 
 export const FOCUS_MIN = 2;
 export const FOCUS_MAX = 4;
 
 function mediaOf(result) {
+  // The model's slow output is not the result; it is replaced once its speed is restored.
+  if (pendingRestore(result)) return { kind: 'video', items: [] };
   if (Array.isArray(result.videos) && result.videos.length) return { kind: 'video', items: result.videos };
   return { kind: 'image', items: Array.isArray(result.images) ? result.images : [] };
 }
@@ -48,7 +51,7 @@ export function createCompareFocusMode({ onExit, onRated }) {
     });
     return h('article', { class: 'focus-panel' },
       h('h4', {}, name),
-      media.length ? media : h('p', { class: 'muted' }, blindSafeError(result, alias) || 'No output.'));
+      media.length ? media : h('p', { class: 'muted' }, blindSafeError(result, alias) || (pendingRestore(result) ? 'Restoring the original speed…' : 'No output.')));
   }
 
   /**

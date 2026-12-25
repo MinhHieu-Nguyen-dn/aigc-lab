@@ -20,6 +20,7 @@ import { registerRefRoutes } from "./routes/refs.ts";
 import { registerCatalogRoutes } from "./routes/catalog.ts";
 import { registerCredentialRoutes } from "./routes/credentials.ts";
 import { registerRunRoutes } from "./routes/runs.ts";
+import { registerVideoSlowDownRoutes } from "./routes/video-slow-down.ts";
 import { registerTranslationRoutes } from "./routes/translations.ts";
 import { registerTranslationUploadRoutes } from "./routes/translation-uploads.ts";
 import { isSharedPath, serveSharedInput } from "./lib/shared-input-route.ts";
@@ -40,6 +41,7 @@ function buildApiRouter(): Router<WorkerContext> {
   registerCredentialRoutes(router);
   registerCapabilitiesRoutes(router);
   registerRunRoutes(router);
+  registerVideoSlowDownRoutes(router);
   registerTranslationRoutes(router);
   registerTranslationUploadRoutes(router);
   registerRatingsHistoryRoutes(router);

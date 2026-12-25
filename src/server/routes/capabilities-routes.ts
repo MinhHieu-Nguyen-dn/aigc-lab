@@ -19,12 +19,14 @@ export interface Capabilities {
   refUpload: "multipart" | "raw";
   /** Translation forms may offer a file picker (Bun with R2 credentials; the Worker omits it). */
   translationUpload: boolean;
+  /** Video edits can run on a slowed copy of the reference (raw uploads to slow-input and final). */
+  slowDownEdit: boolean;
 }
 
 export function registerCapabilitiesRoutes(router: Router): void {
   router.add("GET", "/api/capabilities", (_req, _params, ctx) =>
     json({
       deployment: "bun", runDriver: "server", credentialsManaged: false, historyZip: "server", refUpload: "multipart",
-      translationUpload: r2Configured(ctx.imagesDir),
+      translationUpload: r2Configured(ctx.imagesDir), slowDownEdit: true,
     } satisfies Capabilities));
 }

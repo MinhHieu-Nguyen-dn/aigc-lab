@@ -28,7 +28,7 @@ export function mountTaskWorkspace(host, task) {
 
   const isVideo = task.kind === 'video';
   const form = isVideo
-    ? createVideoTaskEditorForm(task, { onRun: () => startRun(task), onCompile: () => openVideoCompileRequest(task) })
+    ? createVideoTaskEditorForm(task, { onRun: (opts) => startRun(task, opts), onCompile: () => openVideoCompileRequest(task) })
     : createTaskEditorForm(task, { onRun: () => startRun(task), onCompile: () => openCompileRequest(task) });
   const results = createRunResultsView({ onRerun: (run) => applyRunInputs(task, run) });
 

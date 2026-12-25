@@ -80,9 +80,16 @@ export async function addRefStream(ctx: WorkerContext, pid: string, tid: string,
   assertRoomForRef(kind, await rowsFor(ctx, tid), declaredBytes);
   const id = newId("r");
   const rel = refRelPath(pid, tid, id, upload.ext);
-  // Validate the magic from a bounded prefix before creating any R2 object. A mismatch is
-  // rejected with the request body cancelled, so no read survives the response and there is
-  // no partial object to clean up.
+  await putSniffed(ctx, rel, body, upload.ext, upload.media, declaredBytes);
+  return persistRefRow(ctx, tid, id, rel, filename, declaredBytes, upload.media, upload.ext, { kind, role });
+}
+
+/**
+ * Streams an audio/video body into R2. The magic is validated from a bounded prefix before any
+ * object exists: a mismatch is a 400 with the body consumed, so no read survives the response
+ * and there is no partial object to clean up.
+ */
+export async function putSniffed(ctx: WorkerContext, rel: string, body: ReadableStream<Uint8Array>, ext: string, media: string, declaredBytes: number): Promise<void> {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let headBytes = 0;
@@ -93,16 +100,15 @@ export async function addRefStream(ctx: WorkerContext, pid: string, tid: string,
     headBytes += value.byteLength;
   }
   const head = concat(chunks, headBytes);
-  if (!avMagicMatches(head, upload.ext)) {
+  if (!avMagicMatches(head, ext)) {
     await drain(reader); // consume the rest so no read survives the 400 response
-    throw new HttpError(400, `File content is not a valid ${upload.ext.toUpperCase()} ${upload.media} file`);
+    throw new HttpError(400, `File content is not a valid ${ext.toUpperCase()} ${media} file`);
   }
   try {
-    await putStream(ctx.media, assetKey(rel), prefixThenReader(head, reader), MIME_BY_EXT[upload.ext], declaredBytes);
+    await putStream(ctx.media, assetKey(rel), prefixThenReader(head, reader), MIME_BY_EXT[ext], declaredBytes);
   } catch (err) {
     await reader.cancel().catch(() => undefined);
     await ctx.media.delete(assetKey(rel));
     throw err;
   }
-  return persistRefRow(ctx, tid, id, rel, filename, declaredBytes, upload.media, upload.ext, { kind, role });
 }

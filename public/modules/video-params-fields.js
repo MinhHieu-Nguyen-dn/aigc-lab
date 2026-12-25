@@ -1,6 +1,6 @@
 /**
  * Video generation parameters: task type (auto / edit / extend), resolution, duration (whole
- * seconds 1–45, or smart: the model picks), aspect ratio, audio, last frame, output format, seed
+ * seconds 1–45, or smart: the model picks), slow-down of an edit's source, aspect ratio, audio, last frame, output format, seed
  * and prompt extend. Options a model does not support are left out of its request (see the
  * request view's "omitted" list). Resolution and aspect-ratio options are the union of the video
  * catalog models' `resolutions` / `aspectRatios` (no hardcoded lists); models that do not
@@ -10,13 +10,16 @@
 import { h, clear } from './dom-helpers.js';
 import { state } from './app-state.js';
 import { createSeedField, createPromptExtendField } from './task-params-fields.js';
-import { normalizeVideoParams, optionUnion, DURATION_LIMITS, SMART_DURATION } from './video-model-eligibility.js';
+import { normalizeVideoParams, optionUnion, DURATION_LIMITS, SLOW_DOWN_FACTORS, SMART_DURATION } from './video-model-eligibility.js';
 
 const TASK_TYPE_OPTIONS = [
   ['auto', 'Auto (from frames and references)'],
   ['edit', 'Edit a reference video'],
   ['extend', 'Extend reference video(s)'],
 ];
+
+/** Factor chosen when slow-down is switched on for the first time. */
+const DEFAULT_SLOW_DOWN = 1.5;
 
 const RATIO_LABELS = { adaptive: 'Adaptive (follow input)' };
 
@@ -36,7 +39,7 @@ export function createVideoParamsFields(task, save, onParamsChange) {
   const aspect = h('select', { onChange: (e) => update({ aspectRatio: e.target.value }) });
 
   const taskType = h('select', {
-    onChange: (e) => { update({ taskType: e.target.value }); syncDuration(); },
+    onChange: (e) => { update({ taskType: e.target.value }); syncDuration(); syncSlowDown(); },
   }, TASK_TYPE_OPTIONS.map(([v, label]) => h('option', { value: v, selected: v === params().taskType }, label)));
 
   /** Last fixed duration, restored when smart duration is switched off. */
@@ -69,6 +72,31 @@ export function createVideoParamsFields(task, save, onParamsChange) {
       : 'Smart duration: the model picks the length (HappyWan); cost is known after the run.';
   }
   syncDuration();
+
+  /** Last chosen factor, restored when slow-down is switched on again. */
+  let slowFactor = params().slowDown > 1 ? params().slowDown : DEFAULT_SLOW_DOWN;
+  const slowNote = h('small', { class: 'muted block' });
+  const slow = h('input', {
+    type: 'checkbox', checked: params().slowDown > 1,
+    onChange: (e) => { update({ slowDown: e.target.checked ? slowFactor : 1 }); syncSlowDown(); },
+  });
+  const slowSelect = h('select', {
+    'aria-label': 'Slow-down factor',
+    onChange: (e) => { slowFactor = Number(e.target.value); update({ slowDown: slowFactor }); syncSlowDown(); },
+  }, SLOW_DOWN_FACTORS.map((f) => h('option', { value: String(f), selected: f === slowFactor }, `${f}×`)));
+  /** Only an edit has a source video to slow down. */
+  function syncSlowDown() {
+    const p = params();
+    const edit = p.taskType === 'edit';
+    slow.disabled = !edit;
+    slowSelect.disabled = !edit || p.slowDown === 1;
+    slowNote.textContent = !edit
+      ? 'Available when the task type is Edit.'
+      : p.slowDown === 1
+        ? 'Gives the model more frames of fast motion. The result returns to the original speed, length and sound.'
+        : `The model edits a ${p.slowDown}× slower copy, so billed seconds are multiplied by ${p.slowDown}. The result returns to the original speed, length and sound. Keep this page open until it is saved.`;
+  }
+  syncSlowDown();
 
   const audio = h('input', {
     type: 'checkbox', checked: params().audio,
@@ -103,6 +131,10 @@ export function createVideoParamsFields(task, save, onParamsChange) {
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Duration (s)'), duration),
       h('label', { class: 'check-field' }, smart, h('span', {}, 'Smart duration')),
       durationError, durationNote),
+    state.capabilities?.slowDownEdit
+      ? h('div', { class: 'check-field slow-down-field' },
+        h('label', { class: 'check-field' }, slow, h('span', {}, 'Slow down the source video', slowNote)), slowSelect)
+      : null,
     h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Aspect ratio'), aspect),
     h('label', { class: 'check-field' }, audio,
       h('span', {}, 'Audio', h('small', { class: 'muted block' }, 'Generate a soundtrack (models without audio support ignore it)'))),

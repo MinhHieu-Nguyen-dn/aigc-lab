@@ -11,6 +11,7 @@ import { planVideoModel, type VideoGenerationInputs } from "../../../src/server/
 import { validateModelKeys, validateN, validateSeed, validateSize } from "../../../src/server/generation-params-validation.ts";
 import { detectVideoMode } from "../../../src/server/video-mode-detection.ts";
 import { parseStoredVideoParams } from "../../../src/server/video-params-validation.ts";
+import { slowDownPlan } from "../../../src/server/video-slow-down.ts";
 import type { RunInputs } from "../../../src/server/run-store.ts";
 import { HttpError } from "../lib/http.ts";
 import type { WorkerContext } from "../context.ts";
@@ -44,6 +45,7 @@ export async function compileVideoTask(ctx: WorkerContext, tid: string, requeste
   const seed = validateSeed(task.seed);
   const videoParams = parseStoredVideoParams(JSON.stringify(task.videoParams));
   const mode = detectVideoMode(task.refs, videoParams.taskType);
+  const slow = slowDownPlan(task.refs, videoParams);
   const compiledText = compileVideoPrompt(task.prompt, task.refs);
   if (!compiledText.trim()) throw new HttpError(400, "Prompt is empty");
   const inputs: RunInputs = {
@@ -54,5 +56,5 @@ export async function compileVideoTask(ctx: WorkerContext, tid: string, requeste
     prompt: task.prompt, negativePrompt: task.negativePrompt, seed, promptExtend: task.promptExtend, videoParams, mode, refs: task.refs,
   };
   const plans = new Map(models.map((m) => [m.key, planVideoModel(m, genInputs)]));
-  return { task, mode, inputs, genInputs, models, plans };
+  return { task, mode, inputs, genInputs, models, plans, slow };
 }

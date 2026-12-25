@@ -87,6 +87,13 @@ a result was created; the share dialogs warn when older media would expire befor
   bytes — a 100 MB video ref no longer double-buffers in the isolate (multipart stays
   available for compat). Reference data URIs use native base64. Large downloads stream into
   R2 with a known length or a multipart fallback. JSON bodies are capped at 2 MB.
+- **Slowed video edits** (`/api/capabilities` → `slowDownEdit: true`): the Worker only stores
+  files, the browser changes the speed. `POST /api/tasks/:tid/slow-input?refId=&factor=` takes the
+  slowed reference before the run, and `POST /api/runs/:rid/results/:modelKey/final?durationSec=`
+  takes the restored video afterwards (raw bodies, ≤ 100 MB each). A result nobody reopens stays
+  unrestored, and cannot be restored once the 8-day lifecycle removed its files. Share links skip
+  such results and never include the slow version
+  ([worker/src/routes/video-slow-down.ts](../worker/src/routes/video-slow-down.ts)).
 - Translation jobs use the same step + cron pattern; Aidge inputs must be public URLs.
 - **Translation file upload** (`/api/capabilities` → `translationUpload: "raw"`,
   `translationUploadMaxMb`): the picker posts the raw file to

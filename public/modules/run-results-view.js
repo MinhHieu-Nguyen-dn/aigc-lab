@@ -16,6 +16,7 @@ import { isBlind, setBlind, arrangeResults } from './compare-blind-mode.js';
 import { createCompareStatsTable } from './compare-stats-table.js';
 import { createCompareFocusMode, FOCUS_MIN, FOCUS_MAX } from './compare-focus-mode.js';
 import { syncUrl } from './url-routes.js';
+import { restoreState } from './restore-speed-controller.js';
 
 // One shared ticker updates every running card's elapsed timer.
 setInterval(() => {
@@ -129,7 +130,8 @@ export function createRunResultsView({ onRerun }) {
     arranged.forEach(({ result, alias }, index) => {
       const key = result.modelKey ?? String(index);
       // Ratings are saved and shown by the card's own buttons; a changed rating must not rebuild the card.
-      const json = `${alias ?? ''}|${withoutRatings(result)}`;
+      // A result waiting for its speed restore also shows that step's progress.
+      const json = `${alias ?? ''}|${withoutRatings([result, restoreState(run.id, result.modelKey)])}`;
       const existing = cards.get(key);
       const render = isVideoResult(run, result) ? renderVideoResultCard : renderResultCard;
       const cardEl = existing && existing.json === json ? existing.el : render(result, run, { alias, onRated });

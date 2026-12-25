@@ -5,19 +5,21 @@
  * a slot of its provider family, resolves its references (data URI or temporary OSS upload), submits
  * an asynchronous video-synthesis task (retrying 429/5xx with backoff) and hands the task id to the poller.
  */
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { AppContext } from "./app-context.ts";
 import { newId, nowIso } from "./db.ts";
 import { HttpError } from "./http-utils.ts";
 import { loadAuth, resolveEffective, type EffectiveAuth } from "./model-studio-auth-store.ts";
-import { runDir } from "./paths.ts";
-import { findRunResult, getRun, insertRun, saveResult, type ModelResult, type RunJson } from "./run-store.ts";
+import { fileUrl, runDir } from "./paths.ts";
+import { findRunResult, getRun, insertRun, saveResult, type ModelResult, type RunInputs, type RunJson } from "./run-store.ts";
 import { compileVideoTask } from "./video-compile-service.ts";
 import type { VideoCatalogModel } from "./video-catalog-store.ts";
 import { acquireSlot, releaseSlot } from "./video-family-gate.ts";
 import { VideoMediaResolver } from "./video-media-uploader.ts";
 import { abbreviatedRefUrl, buildVideoBody, type VideoGenerationInputs } from "./video-payload-builder.ts";
-import { snapshotRunInputs } from "./video-run-input-snapshot.ts";
+import { RUN_INPUTS_DIR, snapshotRunInputs, type RunRefSource } from "./video-run-input-snapshot.ts";
+import { requireSlowInput } from "./video-slow-down-files.ts";
 import { createVideoTask, describeVideoRequest, submitErrorMessage, submitRetryDelayMs, taskOutput, type VideoCallOutcome } from "./video-task-client.ts";
 import { finishResult, resultKey, scheduleVideoTaskPoll, trackVideoWork } from "./video-task-poller.ts";
 
@@ -34,6 +36,9 @@ export function startVideoRun(ctx: AppContext, tid: string, requestedModels?: un
   const auth = resolveEffective(loadAuth(ctx.imagesDir), compiled.task.projectId);
   if (!auth || !auth.apiKey) throw new HttpError(400, "No API key configured; set credentials before running");
 
+  const { slow } = compiled;
+  const slowPath = slow ? requireSlowInput(ctx, compiled.task, slow.ref, slow.factor) : undefined;
+
   const runId = newId("run");
   const results: ModelResult[] = compiled.models.map((m) => {
     const plan = compiled.plans.get(m.key)!;
@@ -44,10 +49,15 @@ export function startVideoRun(ctx: AppContext, tid: string, requestedModels?: un
   });
   const runnable = compiled.models.filter((m) => compiled.plans.get(m.key)!.ok);
   // Snapshot before the run row exists, so a missing ref fails the request instead of leaving a stuck run.
+  const dir = runDir(ctx.imagesDir, compiled.task.projectId, tid, runId);
   const sources = runnable.length
-    ? snapshotRunInputs(ctx, runDir(ctx.imagesDir, compiled.task.projectId, tid, runId), compiled.genInputs.refs)
-    : new Map();
-  insertRun(ctx, runId, tid, compiled.inputs, results, runnable.length ? "running" : "done");
+    ? snapshotRunInputs(ctx, dir, compiled.genInputs.refs, slow && slowPath ? { refId: slow.ref.id, path: slowPath } : undefined)
+    : new Map<string, RunRefSource>();
+  const sent = slow && sources.get(slow.ref.id);
+  const inputs: RunInputs = sent
+    ? { ...compiled.inputs, slow: { refId: slow.ref.id, factor: slow.factor, sourceUrl: fileUrl(ctx.imagesDir, join(dir, RUN_INPUTS_DIR, basename(sent.path))) } }
+    : compiled.inputs;
+  insertRun(ctx, runId, tid, inputs, results, runnable.length ? "running" : "done");
 
   const resolver = new VideoMediaResolver(sources, auth.endpoint, auth.apiKey, ctx.videoPolling.abort.signal);
   const job: VideoRunJob = { ctx, runId, auth, genInputs: compiled.genInputs, resolver };
