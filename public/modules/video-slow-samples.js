@@ -85,7 +85,7 @@ export function readVideoSamples(bytes) {
       at += size;
     }
   });
-  const start = mediaStart ?? Math.min(...samples.map((s) => s.ticks));
+  const start = mediaStart ?? samples.reduce((low, s) => Math.min(low, s.ticks), Infinity);
   return { samples: samples.map(({ data, ticks, key }) => ({ data, key, time: (ticks - start) / timescale })), content, config: codecConfig(trak) };
 }
 
