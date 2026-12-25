@@ -8,6 +8,8 @@ import { all, first, run, newId, nowIso } from "../lib/d1.ts";
 import { generateShareToken, hashShareToken, isShareTokenFormat } from "../lib/share-token.ts";
 import type { WorkerContext } from "../context.ts";
 import { expiryAfter } from "../lib/share-expiry.ts";
+import type { ShareTaskSelection } from "../lib/share-selection.ts";
+import { serializeShareSelection } from "./share-content.ts";
 import type { CreatedShare } from "./task-shares.ts";
 
 interface ProjectShareRow {
@@ -19,14 +21,14 @@ export interface ProjectShareSummary {
 }
 export interface ActiveProjectShare { id: string; snapshot: ProjectShareSnapshot; expiresAt: string }
 
-export async function insertProjectShare(ctx: WorkerContext, projectId: string, snapshot: ProjectShareSnapshot, hours: number): Promise<CreatedShare> {
+export async function insertProjectShare(ctx: WorkerContext, projectId: string, snapshot: ProjectShareSnapshot, selection: ShareTaskSelection[], hours: number): Promise<CreatedShare> {
   const id = newId("psh");
   const token = generateShareToken();
   const createdAt = nowIso();
   const expiresAt = expiryAfter(createdAt, hours);
   await run(ctx.db,
-    "INSERT INTO project_shares (id, token_hash, project_id, snapshot, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-    id, await hashShareToken(token), projectId, JSON.stringify(snapshot), createdAt, expiresAt);
+    "INSERT INTO project_shares (id, token_hash, project_id, snapshot, selection, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    id, await hashShareToken(token), projectId, JSON.stringify(snapshot), serializeShareSelection(selection), createdAt, expiresAt);
   return { id, token, createdAt, expiresAt };
 }
 
