@@ -7,7 +7,7 @@
 const NON_SPA_PREFIXES = ["/api", "/files", "/canvas"];
 
 /** Route shapes the SPA router understands (url-routes.js); other paths are real 404s. */
-const SPA_ROUTE = /^\/(?:projects\/[^/]+(?:\/tasks\/[^/]+(?:\/runs\/[^/]+)?)?|settings|history|leaderboard|tools\/(?:image-translation|video-translation))$/;
+const SPA_ROUTE = /^\/(?:projects\/[^/]+(?:\/tasks\/[^/]+(?:\/runs\/[^/]+)?)?|settings|history|leaderboard|tools\/(?:image-translation|video-translation|transparency|pixel-diff))$/;
 
 /** True when a known extensionless client route should be answered with the SPA shell (index.html). */
 export function isSpaPath(pathname: string): boolean {

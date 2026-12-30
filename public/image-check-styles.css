@@ -1,0 +1,59 @@
+/* Transparency check and pixel diff tools. Loaded after styles.css and translation-styles.css. */
+
+.imgcheck-layout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 1050px) { .imgcheck-layout { grid-template-columns: minmax(0, 1fr); } }
+.imgcheck-stage { min-width: 0; }
+
+/* ---------- inputs ---------- */
+.imgcheck-input { background: var(--surface); }
+.imgcheck-input-status { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.imgcheck-input-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.imgcheck-thumb, .imgcheck-reference img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; background: var(--surface-2); flex: none; display: block; }
+.imgcheck-reference { padding: 2px; border: 2px solid var(--border); border-radius: 9px; background: none; cursor: pointer; }
+.imgcheck-reference[aria-pressed="true"] { border-color: var(--accent); }
+.imgcheck-range input { width: 100%; accent-color: var(--accent); }
+.imgcheck-segmented { flex-wrap: wrap; }
+
+/* ---------- verdict ---------- */
+.imgcheck-verdict { gap: 6px; border-left: 4px solid var(--warn); }
+.imgcheck-verdict p { margin: 0; }
+.imgcheck-verdict > strong { font-size: 1.1rem; }
+.imgcheck-ok { border-left-color: var(--ok); }
+.imgcheck-ok > strong { color: var(--ok); }
+.imgcheck-warn > strong { color: var(--warn); }
+.imgcheck-error { border-left-color: var(--danger); }
+.imgcheck-error > strong { color: var(--danger); }
+
+/* ---------- viewport ---------- */
+.imgcheck-viewport {
+  position: relative; height: min(68vh, 720px); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-2); cursor: grab; touch-action: none; user-select: none;
+}
+.imgcheck-viewport:active { cursor: grabbing; }
+.imgcheck-area { position: absolute; background: repeating-conic-gradient(#cfcfcf 0 25%, #fff 0 50%) 0 0 / 20px 20px; }
+.imgcheck-area[data-background="black"] { background: #000; }
+.imgcheck-area[data-background="white"] { background: #fff; }
+.imgcheck-area[data-background="custom"] { background: var(--imgcheck-colour); }
+.imgcheck-area > img, .imgcheck-area > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.imgcheck-pixelated > img, .imgcheck-pixelated > canvas { image-rendering: pixelated; }
+/* Dimmed without opacity: an opaque image must not let the checkerboard show through. */
+.imgcheck-dimmed { filter: grayscale(1) contrast(.45) brightness(1.35); }
+.imgcheck-outline { position: absolute; outline: 2px solid var(--info); outline-offset: 2px; pointer-events: none; }
+.imgcheck-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #ff00c8; }
+.imgcheck-tag { left: 10px; }
+.imgcheck-zoom-level { min-width: 48px; font-variant-numeric: tabular-nums; }
+.imgcheck-readout { margin: 0; min-height: 1.5em; white-space: pre-wrap; }
+.imgcheck-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 700px) { .imgcheck-side { grid-template-columns: minmax(0, 1fr); } .imgcheck-side .imgcheck-viewport { height: 40vh; } }
+
+/* The shared slider keeps the "after" image under the "before" one, which would show through
+   transparent areas, so here each image is clipped to its own side. Both fill the same box
+   because images of different sizes are compared stretched to one size. */
+.imgcheck-slider .tl-compare { width: min(100%, calc(68vh * var(--ratio))); aspect-ratio: var(--ratio); margin: 0 auto; }
+.imgcheck-slider .tl-compare-after { height: 100%; max-height: none; object-fit: fill; }
+.imgcheck-slider .tl-compare-before { object-fit: fill; }
+.imgcheck-slider .tl-compare:not(.tl-compare-single) .tl-compare-after { clip-path: inset(0 0 0 var(--pos)); }
+
+/* ---------- shortcuts on result cards ---------- */
+.card-image-tools { gap: 4px 12px; }
+.card-image-tools button { font: inherit; border: 0; background: none; padding: 0; color: var(--info); text-decoration: underline; cursor: pointer; }

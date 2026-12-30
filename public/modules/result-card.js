@@ -1,5 +1,5 @@
 /**
- * Per-model result card: images (lightbox + download), status, latency, HTTP status,
+ * Per-model result card: images (lightbox, download, image check tools), status, latency, HTTP status,
  * request id, actual size, file size, image count, seed, rewritten prompt, est. cost,
  * raw usage JSON, error text, omitted params and the collapsible API request.
  * Blind mode (`alias` set) shows the alias instead of the model and hides the API model,
@@ -12,6 +12,7 @@ import { jsonDetails } from './compile-request-view.js';
 import { renderRequestDetails, requestOf } from './request-details.js';
 import { renderRatingButtons } from './image-rating-buttons.js';
 import { recordRating } from './run-controller.js';
+import { openInPixelDiff, openInTransparencyCheck, referenceSources } from './image-check-sources.js';
 
 const ACTIVE_STATUSES = new Set(['pending', 'running']);
 
@@ -45,7 +46,10 @@ function renderImages(result, run, { alias, onRated }) {
             runId: run.id, modelKey: result.modelKey, index: i, image: img,
             onRated: (rating) => { recordRating(run.id, result.modelKey, i, rating); onRated?.(); },
           }),
-          h('a', { href: img.url, download: img.url.split('/').pop() || 'image.png' }, 'Download'))));
+          h('a', { href: img.url, download: img.url.split('/').pop() || 'image.png' }, 'Download'))),
+      h('div', { class: 'row small card-image-tools' },
+        h('button', { type: 'button', onClick: () => void openInTransparencyCheck({ name: title, url: img.url }) }, 'Kiểm tra trong suốt'),
+        h('button', { type: 'button', onClick: () => void openInPixelDiff({ name: title, url: img.url }, referenceSources(run.inputs?.refs)) }, 'So pixel')));
   }));
 }
 

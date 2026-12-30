@@ -85,6 +85,31 @@ describe("image runs", () => {
     expect(done.results[0]).not.toHaveProperty("modelSpec");
   });
 
+  it("a Qwen Image 3.5 run sends its settings and bills reference images once", async () => {
+    const cookie = await login();
+    const { tid } = await makeTask(cookie, "image");
+    await api("PATCH", `/api/tasks/${tid}`, cookie, { promptExtend: true });
+    const upload = await SELF.fetch(`https://example.com/api/tasks/${tid}/refs?filename=ref.png`, {
+      method: "POST", headers: { cookie, "content-type": "image/png", "content-length": String(PNG.byteLength) }, body: PNG,
+    });
+    expect(upload.status).toBe(201);
+    let sent: { model: string; parameters: Record<string, unknown> } | undefined;
+    fetchMock.get("https://mock.modelstudio").intercept({
+      method: "POST", path: "/api/v1/services/aigc/multimodal-generation/generation",
+      body: (raw) => { sent = JSON.parse(raw); return true; },
+    }).reply(200, {
+      request_id: "req_35", output: { choices: [{ message: { content: [{ image: "https://mock.modelstudio/q35.png" }] } }] },
+      usage: { input_image_count: 1, output_image_count: 1, output_width: 1024, output_height: 1024 },
+    });
+    fetchMock.get("https://mock.modelstudio").intercept({ method: "GET", path: "/q35.png" })
+      .reply(200, PNG.buffer, { headers: { "content-type": "image/png" } });
+
+    const run = await (await api("POST", `/api/tasks/${tid}/runs`, cookie, { models: ["qwen-image-3.5-fast"] })).json() as { id: string };
+    const done = await (await api("POST", `/api/runs/${run.id}/step`, cookie)).json() as { results: { status: string; imageCount: number; estCost: number }[] };
+    expect(done.results[0]).toMatchObject({ status: "ok", imageCount: 1, estCost: 0.02 });
+    expect(sent).toMatchObject({ model: "qwen-image-3.5", parameters: { prompt_extend: true, prompt_extend_mode: "direct", enable_thinking: false } });
+  });
+
   it("compile preview and skipped models never call the API", async () => {
     const cookie = await login();
     const { tid } = await makeTask(cookie, "image");

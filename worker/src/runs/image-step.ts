@@ -8,7 +8,7 @@ import { callGeneration, describeGenerationRequest, downloadImage } from "../../
 import { buildBody } from "../../../src/server/upstream-payload-builder.ts";
 import { extractImageUrls, extractMeta } from "../../../src/server/generation-result-meta.ts";
 import { extForFormat, readImageInfo } from "../../../src/server/image-meta.ts";
-import { isHighRes } from "../../../src/server/generation-params-validation.ts";
+import { estimateImageCost } from "../../../src/server/image-cost-estimate.ts";
 import { MIME_BY_EXT } from "../../../src/server/ref-media-validation.ts";
 import type { CatalogModel } from "../../../src/server/catalog-store.ts";
 import { originOf } from "../lib/http.ts";
@@ -19,11 +19,6 @@ import { modelStudioAuth } from "../context.ts";
 import { getCatalog } from "../store/catalog.ts";
 import { findRunResult, markResultInterrupted, markRunDoneIfFinished, runExists, saveResult } from "../store/runs.ts";
 import { runPrefix, snapshotDataUri } from "./snapshot.ts";
-
-/** 2K output uses the model's 2K price when it has one. */
-function priceFor(model: CatalogModel, size: string): number {
-  return isHighRes(size) && model.pricePerImage2k !== undefined ? model.pricePerImage2k : model.pricePerImage;
-}
 
 export async function executeImageResult(ctx: WorkerContext, runId: string, modelKey: string, leaseToken: string): Promise<void> {
   const found = await findRunResult(ctx, runId, modelKey);
@@ -81,7 +76,7 @@ export async function executeImageResult(ctx: WorkerContext, runId: string, mode
         const imageCount = meta.imageCount ?? urls.length;
         result = {
           ...result, images: saved, imageCount, downloadMs: Math.round(performance.now() - dlStart),
-          estCost: Math.round(priceFor(model, found.inputs.size) * imageCount * 1e6) / 1e6,
+          estCost: estimateImageCost(model, { size: found.inputs.size, outputImages: imageCount, refImages: found.inputs.refs.length }),
           ...(saved.length
             ? { status: "ok", ...(failures.length ? { error: `${failures.length} of ${urls.length} image(s) could not be downloaded (${failures.join("; ")})` } : {}) }
             : { status: "error", error: `Generated but could not download any image (${failures.join("; ")})` }),
