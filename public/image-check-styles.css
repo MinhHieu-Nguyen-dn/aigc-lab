@@ -24,6 +24,19 @@
 .imgcheck-error { border-left-color: var(--danger); }
 .imgcheck-error > strong { color: var(--danger); }
 
+.imgcheck-segmented .segment:disabled { color: var(--muted); opacity: .55; cursor: not-allowed; background: none; }
+
+/* In the pixel diff tool the verdict is secondary while comparing: headline only, and an ordinary
+   opaque picture is not an alarm. */
+.imgcheck-alpha-summary { gap: 6px; }
+/* Only the label and button are hidden until there is a verdict: the live region stays rendered,
+   so screen readers announce the verdict when it arrives. */
+.imgcheck-alpha-summary:not(:has([data-verdict])) > :is(.field-label, .btn) { display: none; }
+.imgcheck-alpha-summary .btn { align-self: flex-start; }
+.imgcheck-compact .imgcheck-verdict p { display: none; }
+.imgcheck-compact .imgcheck-verdict[data-verdict="opaque"] { border-left-color: var(--border); }
+.imgcheck-compact .imgcheck-verdict[data-verdict="opaque"] > strong { color: var(--text); }
+
 /* ---------- viewport ---------- */
 .imgcheck-viewport {
   position: relative; height: min(68vh, 720px); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius);

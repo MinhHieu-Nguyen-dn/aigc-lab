@@ -23,11 +23,6 @@ export function referenceSources(refs) {
     .map(({ name, url }) => ({ name, url }));
 }
 
-export function openInTransparencyCheck(source) {
-  checkSources.image = source;
-  return openView('transparency-check');
-}
-
 /** `references` come from referenceSources(); the first one becomes "before" and can be changed. */
 export function openInPixelDiff(source, references = []) {
   Object.assign(checkSources, { after: source, before: references[0] ?? null, references });

@@ -1,12 +1,13 @@
 /**
  * "So pixel" tool: compares a before and an after image pixel by pixel, shows where they differ
- * and how much. Everything runs in this browser.
+ * and how much, and checks the transparency of the "after" image. Everything runs in this browser.
  */
 import { h, clear, emptyState, loadingState } from './dom-helpers.js';
 import { createImageCheckWorker, createLatestRunner } from './image-check-worker-client.js';
 import { createRange, renderStatRows } from './image-check-widgets.js';
 import { createPixelDiffInputs } from './pixel-diff-inputs.js';
 import { createPixelDiffStage } from './pixel-diff-stage.js';
+import { createTransparencyPanel } from './transparency-panel.js';
 import { formatCount, formatShare } from './image-check-format.js';
 
 /** Kept while the app is open. The default ignores the faint noise of lossy compression. */
@@ -28,7 +29,13 @@ function describeResult(stats, area) {
 export function mountPixelDiffView(main) {
   const worker = createImageCheckWorker();
   const inputs = createPixelDiffInputs({ worker, onChange: () => void compare() });
-  const stage = createPixelDiffStage({ readPixel: (pixel) => worker.request('pixel', pixel) });
+  const alpha = createTransparencyPanel({ worker, slot: 'after' });
+  const stage = createPixelDiffStage({
+    readPixel: (pixel) => worker.request('pixel', pixel),
+    alphaElement: alpha.element,
+    onModeChange: () => syncPanels(),
+  });
+  let analysed = null;
   let stats = null;
   let generation = 0;
 
@@ -37,8 +44,20 @@ export function mountPixelDiffView(main) {
     createRange({ id: 'diff-threshold', label: 'Ngưỡng: bỏ qua mức khác ≤', min: 0, max: 128, value: choice.threshold, onInput: (v) => { choice.threshold = v; void applyThreshold(v); } }),
     statsHost,
     h('p', { class: 'field-note' }, 'Mức khác của một pixel là chênh lệch lớn nhất trong các kênh R, G, B và alpha. Màu được nhân với alpha trước khi so, nên màu ẩn dưới vùng trong suốt không bị tính.'));
-  const placeholder = h('div', { class: 'panel' });
+  const placeholder = h('div', { class: 'panel' }, emptyState('Chưa có ảnh sau', 'Chọn ảnh, hoặc bấm "So pixel · Trong suốt" dưới ảnh kết quả trong một task.'));
+  const openAlpha = h('button', { type: 'button', class: 'btn', onClick: () => { stage.pick('alpha'); stage.focusMode(); } }, 'Xem độ trong suốt');
+  const summary = h('section', { class: 'stack imgcheck-alpha-summary', 'aria-label': 'Độ trong suốt của ảnh sau' },
+    h('span', { class: 'field-label' }, 'Độ trong suốt của ảnh sau'), alpha.verdict, openAlpha);
   stage.element.hidden = true;
+
+  /** The left column follows the mode: comparison figures, or transparency details. */
+  function syncPanels() {
+    const alphaMode = stage.mode() === 'alpha';
+    results.hidden = alphaMode || !stats;
+    alpha.stats.hidden = !alphaMode;
+    openAlpha.hidden = alphaMode;
+    summary.classList.toggle('imgcheck-compact', !alphaMode);
+  }
 
   const applyThreshold = createLatestRunner(async (threshold) => {
     const mine = generation;
@@ -54,18 +73,25 @@ export function mountPixelDiffView(main) {
   });
 
   function wait(content) {
-    results.hidden = true;
-    stage.element.hidden = true;
-    placeholder.hidden = false;
-    clear(placeholder).append(content);
+    stage.setMessage(content);
+    syncPanels();
   }
 
   async function compare() {
     const mine = ++generation;
     stats = null;
+    const after = inputs.after();
+    if (after !== analysed) {
+      analysed = after;
+      void alpha.analyse(after);
+    }
+    summary.hidden = !after;
+    placeholder.hidden = Boolean(after);
+    stage.element.hidden = !after;
+    stage.setCanCompare(inputs.hasBefore());
     const images = inputs.images();
     const sizeOf = inputs.sizeOf();
-    if (!images) { wait(emptyState('Cần hai ảnh để so', 'Chọn ảnh trước và ảnh sau, hoặc bấm "So pixel" dưới ảnh kết quả trong một task.')); return; }
+    if (!images) { wait(emptyState('Cần hai ảnh để so', 'Chọn ảnh trước và ảnh sau.')); return; }
     if (!sizeOf) { wait(emptyState('Chọn kích thước để so', 'Hai ảnh khác kích thước. Chọn cách co giãn ở cột bên trái.')); return; }
     wait(loadingState('Đang so pixel…'));
     try {
@@ -76,20 +102,18 @@ export function mountPixelDiffView(main) {
       if (mine === generation) wait(emptyState('Không so được hai ảnh', err.message));
       return;
     }
-    placeholder.hidden = true;
-    results.hidden = false;
-    stage.element.hidden = false;
     stage.setImages(images.before, images.after, stats);
+    syncPanels();
     clear(statsHost).append(loadingState());
     void applyThreshold(choice.threshold);
   }
 
   main.append(h('div', { class: 'tl-view' },
     h('header', { class: 'project-header tl-header-text' }, h('h1', {}, 'So pixel'),
-      h('p', { class: 'muted' }, 'So hai ảnh theo từng pixel để thấy chỗ nào đã đổi. Ảnh được xử lý ngay trong trình duyệt, không gửi đi đâu.')),
+      h('p', { class: 'muted' }, 'So hai ảnh theo từng pixel để thấy chỗ nào đã đổi, và xem ảnh sau có nền trong suốt thật không. Ảnh được xử lý ngay trong trình duyệt, không gửi đi đâu.')),
     h('div', { class: 'imgcheck-layout' },
-      h('div', { class: 'stack' }, inputs.element, results), h('div', { class: 'imgcheck-stage' }, placeholder, stage.element))));
+      h('div', { class: 'stack' }, inputs.element, summary, results, alpha.stats), h('div', { class: 'imgcheck-stage' }, placeholder, stage.element))));
   inputs.start();
 
-  return () => { generation++; inputs.dispose(); stage.dispose(); worker.dispose(); };
+  return () => { generation++; inputs.dispose(); stage.dispose(); alpha.dispose(); worker.dispose(); };
 }
