@@ -106,6 +106,17 @@ describe("runs", () => {
     await h.api("PUT", "/api/credentials", { endpoint: h.mock.url, apiKey: MOCK_GOOD_KEY });
   });
 
+  test("reference images add their price once per request", async () => {
+    const { tid: own } = await setupTask(h);
+    for (const name of ["a.png", "b.png"]) expect((await h.upload(own, name, pngBytes(64, 64, [255, 0, 0]))).status).toBe(201);
+    await h.api("PATCH", `/api/tasks/${own}`, { prompt: "a mug", size: "1024*1024", n: 2, promptExtend: true });
+    h.mock.requests.length = 0;
+    const post = await h.api("POST", `/api/tasks/${own}/runs`, { models: ["qwen-image-3.5-fast", "qwen-image-2.1-pro"] });
+    const run = await h.waitForRun(post.data.id);
+    expect(Object.fromEntries(run.results.map((r) => [r.modelKey, r.estCost]))).toEqual({ "qwen-image-3.5-fast": 0.04, "qwen-image-2.1-pro": 0.08 });
+    expect(h.mock.requests.find((r) => r.model === "qwen-image-3.5")!.parameters).toMatchObject({ prompt_extend_mode: "direct", enable_thinking: false });
+  });
+
   test("two refs: content order follows ref order, chips compile, reorder updates", async () => {
     const a = await h.upload(tid, "a.png", pngBytes(64, 64, [255, 0, 0]));
     const b = await h.upload(tid, "b.jpg.png", pngBytes(32, 32, [0, 0, 255]));

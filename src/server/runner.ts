@@ -10,7 +10,7 @@ import type { AppContext } from "./app-context.ts";
 import type { CatalogModel } from "./catalog-store.ts";
 import { newId } from "./db.ts";
 import { HttpError, isRecord, originOf } from "./http-utils.ts";
-import { isHighRes } from "./generation-params-validation.ts";
+import { estimateImageCost } from "./image-cost-estimate.ts";
 import { extForFormat, readImageInfo } from "./image-meta.ts";
 import { callGeneration, describeGenerationRequest, downloadImage } from "./model-client.ts";
 import { loadAuth, resolveEffective, type EffectiveAuth } from "./model-studio-auth-store.ts";
@@ -80,11 +80,6 @@ async function saveImage(job: RunJob, model: CatalogModel, url: string, i: numbe
 
 export { originOf };
 
-/** 2K output uses the model's 2K price when it has one. */
-function priceFor(model: CatalogModel, size: string): number {
-  return isHighRes(size) && model.pricePerImage2k !== undefined ? model.pricePerImage2k : model.pricePerImage;
-}
-
 async function executeModel(job: RunJob, model: CatalogModel, initial: ModelResult): Promise<void> {
   const { ctx, runId } = job;
   // The recorded body uses the abbreviated image stand-ins, never the base64 image data.
@@ -114,7 +109,7 @@ async function executeModel(job: RunJob, model: CatalogModel, initial: ModelResu
     const imageCount = meta.imageCount ?? urls.length;
     result = {
       ...result, images, imageCount, downloadMs: Math.round(performance.now() - dlStart),
-      estCost: Math.round(priceFor(model, job.inputs.size) * imageCount * 1e6) / 1e6,
+      estCost: estimateImageCost(model, { size: job.inputs.size, outputImages: imageCount, refImages: job.inputs.refs.length }),
       ...(images.length
         ? { status: "ok", ...(failures.length ? { error: `${failures.length} of ${urls.length} image(s) could not be downloaded (${failures.join("; ")})` } : {}) }
         : { status: "error", error: `Generated but could not download any image (${failures.join("; ")})` }),

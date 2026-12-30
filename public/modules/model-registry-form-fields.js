@@ -1,6 +1,6 @@
 /**
- * Form controls for registry field descriptors. Kinds: text, textarea, number, select, provider,
- * checkbox, choices (checkbox set -> array) and keyed (fixed sub-inputs -> object).
+ * Form controls for registry field descriptors. Kinds: text, textarea, number, select (option values
+ * may be booleans, or undefined for "not set"), provider, checkbox, choices (checkbox set -> array) and keyed (fixed sub-inputs -> object).
  * `read()` returns the property value, or undefined to leave the property off the model.
  */
 import { h } from './dom-helpers.js';
@@ -45,7 +45,7 @@ const builders = {
   },
   select(field, value) {
     const el = h('select', {}, field.options.map(([id, label]) => h('option', { value: id, selected: id === value }, label)));
-    return { el: labelled(field, el), read: () => el.value };
+    return { el: labelled(field, el), read: () => field.options[el.selectedIndex]?.[0] };
   },
   provider(field, value, { providers }) {
     const options = providers.length ? providers.map((p) => [p.id, p.label]) : [[value, value]];
@@ -53,7 +53,7 @@ const builders = {
   },
   checkbox(field, value) {
     const el = h('input', { type: 'checkbox', checked: Boolean(value) });
-    return { el: h('label', { class: 'check-field' }, el, h('span', {}, field.label, hint(field))), read: () => el.checked };
+    return { el: h('label', { class: 'check-field' }, el, h('span', {}, field.label, hint(field))), read: () => el.checked || (field.omitWhenOff ? undefined : false) };
   },
   choices(field, value) {
     const chosen = new Set(Array.isArray(value) ? value : []);

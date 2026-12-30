@@ -38,7 +38,18 @@ Details behind the [README](../README.md).
   - Run files go to `images/canvas/<runId>/` (served at `/canvas/output/<runId>/<file>`). Splitting and merging clips need `ffmpeg` and `ffprobe` on `PATH` (`brew install ffmpeg`).
   - `/canvas/demos` is a gallery of saved runs and `/canvas/presenter` replays one. Seed recorded runs with `bun scripts/seed-canvas-demos.ts <recordings/output> [--force]` (honours `IMAGES_DIR`).
 
-Default image catalog: Qwen Image 3.0, 3.0 Pro, 2.1 Pro and 2.1 Turbo. Edit it in the UI to add or rename models.
+Default image catalog: Qwen Image 3.0, 3.0 Pro, 2.1 Pro, 2.1 Turbo, 3.5 and 3.5 Fast. Edit it in the UI to add or rename models. A catalog you have already saved does not gain new defaults; add them in the registry.
+
+Optional image model settings, for Qwen Image 3.5. An unset one is not sent, so other models are unaffected:
+
+| Field | API parameter | Sent when |
+| --- | --- | --- |
+| `promptExtendMode` (`agent` or `direct`) | `prompt_extend_mode` | the task has prompt extend on |
+| `enableThinking` | `enable_thinking` | the task has prompt extend on |
+| `forceRgba` (transparent output) | `force_rgba` | it is on; cannot be combined with `consistentEdit` |
+| `consistentEdit` | `consistent_edit` | it is on and the task has reference images; otherwise listed under "Omitted params" |
+
+`qwen-image-3.5-fast` is the same API model with `direct` rewriting and thinking off. For transparent images, duplicate an entry and turn on **Transparent output**. `inputPricePerImage` adds the price of each reference image to the estimated cost, once per request. The default 3.0 entries leave it unset, so their estimates cover output only.
 
 | Task editor: prompt, ordered reference images, model picker | History: counts by model, filters, ratings, ZIP export |
 | --- | --- |

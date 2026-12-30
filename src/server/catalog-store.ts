@@ -1,12 +1,15 @@
 /**
  * Model catalog + ref template, persisted in the `settings` table under key `catalog`.
- * Defaults: the four Qwen Image models with apiModel == key, template `image {n}`, and the Singapore
- * (International) 1k output price per image in USD from the Model Studio pricing page (docs checked 2026-11;
- * 3.0-pro is $0.075 at 2k, and input images are billed extra on the 3.0 series, neither is modelled here).
+ * Defaults: the Qwen Image models, template `image {n}`, and Singapore (International) prices in USD from
+ * the Model Studio pricing page. Input images are also billed on the 3.0 series, but its default entries
+ * carry no `inputPricePerImage`, so their estimates cover output only.
  */
 import type { Database } from "bun:sqlite";
 import { HttpError, isRecord } from "./http-utils.ts";
 import { DEFAULT_PROVIDER, parseProvider, type ModelProviderId } from "./model-providers.ts";
+
+export const PROMPT_EXTEND_MODES = ["agent", "direct"] as const;
+export type PromptExtendMode = (typeof PROMPT_EXTEND_MODES)[number];
 
 export interface CatalogModel {
   key: string;
@@ -16,9 +19,24 @@ export interface CatalogModel {
   pricePerImage: number;
   /** Price per image for 2K output (area above `HIGH_RES_AREA`); falls back to `pricePerImage` when absent. */
   pricePerImage2k?: number;
+  /** Price per reference image, billed once per request; absent when references are free or not priced. */
+  inputPricePerImage?: number;
   maxRefImages: number;
   supportsNegativePrompt: boolean;
+  /** `prompt_extend_mode` and `enable_thinking`: sent only when set here and the task rewrites its prompt. */
+  promptExtendMode?: PromptExtendMode;
+  enableThinking?: boolean;
+  /** Transparent (RGBA) output; cannot be combined with `consistentEdit`. */
+  forceRgba?: boolean;
+  /** Keeps unedited areas of the reference; sent only when the task has reference images. */
+  consistentEdit?: boolean;
 }
+
+/** Shared by the two default Qwen Image 3.5 entries, which differ only in how the prompt is rewritten. */
+const QWEN_IMAGE_35 = {
+  provider: DEFAULT_PROVIDER, apiModel: "qwen-image-3.5", pricePerImage: 0.012, pricePerImage2k: 0.024, inputPricePerImage: 0.008,
+  maxRefImages: 10, supportsNegativePrompt: false,
+};
 
 export interface Catalog {
   models: CatalogModel[];
@@ -31,6 +49,8 @@ export const DEFAULT_CATALOG: Catalog = {
     { key: "qwen-image-3.0-pro", label: "Qwen Image 3.0 Pro", provider: DEFAULT_PROVIDER, apiModel: "qwen-image-3.0-pro", pricePerImage: 0.04, pricePerImage2k: 0.075, maxRefImages: 3, supportsNegativePrompt: true },
     { key: "qwen-image-2.1-pro", label: "Qwen Image 2.1 Pro", provider: DEFAULT_PROVIDER, apiModel: "qwen-image-2.1-pro", pricePerImage: 0.04, maxRefImages: 10, supportsNegativePrompt: false },
     { key: "qwen-image-2.1-turbo", label: "Qwen Image 2.1 Turbo", provider: DEFAULT_PROVIDER, apiModel: "qwen-image-2.1-turbo", pricePerImage: 0.016, maxRefImages: 10, supportsNegativePrompt: false },
+    { key: "qwen-image-3.5", label: "Qwen Image 3.5", ...QWEN_IMAGE_35 },
+    { key: "qwen-image-3.5-fast", label: "Qwen Image 3.5 Fast", ...QWEN_IMAGE_35, promptExtendMode: "direct", enableThinking: false },
   ],
   refTemplate: "image {n}",
 };
@@ -57,9 +77,27 @@ export function saveCatalog(db: Database, input: unknown): Catalog {
   return catalog;
 }
 
+/** Optional request settings; an absent (or null) field stays absent so nothing is sent for it. */
+function validateRequestOptions(raw: Record<string, unknown>, f: string): Partial<CatalogModel> {
+  const out: Partial<CatalogModel> = {};
+  if (raw.promptExtendMode !== undefined && raw.promptExtendMode !== null) {
+    const mode = PROMPT_EXTEND_MODES.find((m) => m === raw.promptExtendMode);
+    if (!mode) throw new HttpError(400, `${f}.promptExtendMode must be one of: ${PROMPT_EXTEND_MODES.join(", ")}`);
+    out.promptExtendMode = mode;
+  }
+  for (const flag of ["enableThinking", "forceRgba", "consistentEdit"] as const) {
+    const value = raw[flag];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "boolean") throw new HttpError(400, `${f}.${flag} must be boolean`);
+    out[flag] = value;
+  }
+  if (out.forceRgba && out.consistentEdit) throw new HttpError(400, `${f}.forceRgba and consistentEdit cannot both be on`);
+  return out;
+}
+
 function validateModel(raw: unknown, i: number): CatalogModel {
   if (!isRecord(raw)) throw new HttpError(400, `models[${i}] must be an object`);
-  const { key, label, apiModel, pricePerImage, pricePerImage2k, maxRefImages, supportsNegativePrompt } = raw;
+  const { key, label, apiModel, pricePerImage, pricePerImage2k, inputPricePerImage, maxRefImages, supportsNegativePrompt } = raw;
   if (typeof key !== "string" || !MODEL_KEY_RE.test(key)) throw new HttpError(400, `models[${i}].key is invalid`);
   if (typeof label !== "string" || !label.trim()) throw new HttpError(400, `models[${i}].label must be a non-empty string`);
   if (typeof apiModel !== "string" || !apiModel.trim() || apiModel.length > 128) {
@@ -72,6 +110,10 @@ function validateModel(raw: unknown, i: number): CatalogModel {
       (typeof pricePerImage2k !== "number" || !Number.isFinite(pricePerImage2k) || pricePerImage2k < 0)) {
     throw new HttpError(400, `models[${i}].pricePerImage2k must be a number >= 0 or omitted`);
   }
+  if (inputPricePerImage !== undefined && inputPricePerImage !== null &&
+      (typeof inputPricePerImage !== "number" || !Number.isFinite(inputPricePerImage) || inputPricePerImage < 0)) {
+    throw new HttpError(400, `models[${i}].inputPricePerImage must be a number >= 0 or omitted`);
+  }
   if (typeof maxRefImages !== "number" || !Number.isInteger(maxRefImages) || maxRefImages < 0 || maxRefImages > 100) {
     throw new HttpError(400, `models[${i}].maxRefImages must be an integer 0..100`);
   }
@@ -79,7 +121,8 @@ function validateModel(raw: unknown, i: number): CatalogModel {
   return {
     key, label: label.trim(), provider: parseProvider(raw.provider, `models[${i}].provider`), apiModel: apiModel.trim(), pricePerImage,
     ...(typeof pricePerImage2k === "number" ? { pricePerImage2k } : {}),
-    maxRefImages, supportsNegativePrompt,
+    ...(typeof inputPricePerImage === "number" ? { inputPricePerImage } : {}),
+    maxRefImages, supportsNegativePrompt, ...validateRequestOptions(raw, `models[${i}]`),
   };
 }
 

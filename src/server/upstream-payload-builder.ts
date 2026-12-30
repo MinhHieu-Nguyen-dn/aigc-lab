@@ -3,7 +3,8 @@
  * per-model eligibility (ref-count limit) and omitted params.
  *
  * Body: {model, input:{messages:[{role:"user", content:[{image}, ..., {text}]}]},
- *        parameters:{size, n, seed?, negative_prompt?, prompt_extend, watermark:false}}
+ *        parameters:{size, n, seed?, negative_prompt?, prompt_extend, watermark:false,
+ *        prompt_extend_mode?, enable_thinking?, force_rgba?, consistent_edit?}}
  */
 import type { CatalogModel } from "./catalog-store.ts";
 
@@ -43,6 +44,17 @@ export function buildBody(model: CatalogModel, inputs: GenerationInputs, images:
   }
   parameters.prompt_extend = inputs.promptExtend;
   parameters.watermark = false;
+  // Only valid together with prompt_extend: true.
+  if (inputs.promptExtend) {
+    if (model.promptExtendMode !== undefined) parameters.prompt_extend_mode = model.promptExtendMode;
+    if (model.enableThinking !== undefined) parameters.enable_thinking = model.enableThinking;
+  }
+  // Off is the API default, so `false` is not sent: models without these parameters keep their old body.
+  if (model.forceRgba) parameters.force_rgba = true;
+  if (model.consistentEdit) {
+    if (images.length) parameters.consistent_edit = true;
+    else omittedParams.push("consistent_edit");
+  }
   const content = [...images.map((image) => ({ image })), { text: inputs.compiledText }];
   return { body: { model: model.apiModel, input: { messages: [{ role: "user", content }] }, parameters }, omittedParams };
 }

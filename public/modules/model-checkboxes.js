@@ -38,7 +38,8 @@ export function createModelCheckboxes({ task, onChange }) {
           h('span', { class: 'tag' }, `max ${m.maxRefImages} refs`),
           h('span', { class: `tag${m.supportsNegativePrompt ? '' : ' tag-muted'}` },
             m.supportsNegativePrompt ? 'negative prompt' : 'no negative prompt'),
-          Number(m.pricePerImage) > 0 ? h('span', { class: 'tag' }, `${formatCost(m.pricePerImage)}/img${m.pricePerImage2k !== undefined && m.pricePerImage2k !== m.pricePerImage ? ` · ${formatCost(m.pricePerImage2k)} at 2K` : ''}`) : null),
+          Number(m.pricePerImage) > 0 ? h('span', { class: 'tag' }, `${formatCost(m.pricePerImage)}/img${m.pricePerImage2k !== undefined && m.pricePerImage2k !== m.pricePerImage ? ` · ${formatCost(m.pricePerImage2k)} at 2K` : ''}`) : null,
+          Number(m.inputPricePerImage) > 0 ? h('span', { class: 'tag' }, `${formatCost(m.inputPricePerImage)}/ref image`) : null),
         over ? h('span', { class: 'model-warning', role: 'note' },
           `Over limit: ${refCount} reference images > max ${m.maxRefImages}. This model will fail without calling the API.`) : null));
     }
