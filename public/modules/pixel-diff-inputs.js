@@ -62,6 +62,8 @@ export function createPixelDiffInputs({ worker, onChange }) {
     element: h('div', { class: 'stack' }, before.element, referenceHost, after.element, sizeHost),
     start() { void before.set(checkSources.before); void after.set(checkSources.after); },
     images: () => (before.image() && after.image() ? { before: before.image(), after: after.image() } : null),
+    after: () => after.image(),
+    hasBefore: () => before.usable(),
     sizeOf: () => (sizesDiffer() ? chosenSize : 'after'),
     dispose() { before.dispose(); after.dispose(); },
   };

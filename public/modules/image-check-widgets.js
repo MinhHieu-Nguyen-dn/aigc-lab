@@ -1,7 +1,7 @@
 /** Small UI pieces shared by the transparency check and pixel diff views. */
 import { h } from './dom-helpers.js';
 
-/** Row of exclusive buttons; `options` is [[id, label], …]. Returns { element, select }. */
+/** Row of exclusive buttons; `options` is [[id, label], …]. Returns { element, select, setDisabled }. */
 export function createSegmented({ label, options, initial, onPick }) {
   const buttons = new Map(options.map(([id, text]) => [id, h('button', { type: 'button', class: 'segment', onClick: () => { select(id); onPick(id); } }, text)]));
   function select(id) {
@@ -10,8 +10,11 @@ export function createSegmented({ label, options, initial, onPick }) {
       btn.setAttribute('aria-pressed', String(key === id));
     }
   }
+  function setDisabled(ids, disabled) {
+    for (const id of ids) buttons.get(id).disabled = disabled;
+  }
   select(initial);
-  return { element: h('div', { class: 'segmented imgcheck-segmented', role: 'group', 'aria-label': label }, [...buttons.values()]), select };
+  return { element: h('div', { class: 'segmented imgcheck-segmented', role: 'group', 'aria-label': label }, [...buttons.values()]), select, setDisabled };
 }
 
 /** Labelled slider with its value shown; `onInput` receives the number. */
@@ -40,5 +43,6 @@ export function createBitmapCanvas(className = '') {
       canvas.height = bitmap.height;
       ctx.transferFromImageBitmap(bitmap);
     },
+    clear() { ctx.transferFromImageBitmap(null); },
   };
 }

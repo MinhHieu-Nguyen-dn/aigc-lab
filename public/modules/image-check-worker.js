@@ -15,7 +15,7 @@ const MAX_PIXELS = 50_000_000;
 
 /** Decoded inputs by name ('image', 'before', 'after'): { bitmap, info }. */
 const slots = new Map();
-let alphaState = null; // { alpha, near, width, height }
+let alphaState = null; // { slot, alpha, near, width, height }
 let diffState = null; // { a, b, map, width, height }
 
 /** RGBA of a bitmap at the given size. A 2D canvas keeps alpha exact; only colours at low alpha are rounded. */
@@ -32,7 +32,8 @@ const toBitmap = (rgba, width, height) => createImageBitmap(new ImageData(rgba, 
 async function load({ slot, blob }) {
   slots.get(slot)?.bitmap.close();
   slots.delete(slot);
-  if (slot === 'image') alphaState = null; else diffState = null;
+  if (alphaState?.slot === slot) alphaState = null;
+  if (slot !== 'image') diffState = null;
   const info = readImageFileInfo(new Uint8Array(await blob.arrayBuffer()));
   let bitmap;
   try {
@@ -49,13 +50,13 @@ async function load({ slot, blob }) {
   return { width: bitmap.width, height: bitmap.height, ...info };
 }
 
-async function transparency() {
-  const { bitmap, info } = slots.get('image');
+async function transparency({ slot }) {
+  const { bitmap, info } = slots.get(slot);
   const { width, height } = bitmap;
   const rgba = readPixels(bitmap);
   const alpha = alphaPlane(rgba);
   const counts = countAlpha(alpha);
-  alphaState = { alpha, near: subjectNeighbourhood(alpha, width, height), width, height };
+  alphaState = { slot, alpha, near: subjectNeighbourhood(alpha, width, height), width, height };
   const verdict = transparencyVerdict({
     counts, hasAlphaChannel: info.hasAlphaChannel,
     checkerboard: detectPaintedCheckerboard(rgba, width, height), solid: detectSolidBackground(rgba, width, height),
