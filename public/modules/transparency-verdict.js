@@ -5,6 +5,8 @@ import { formatShare, toHex } from './image-check-format.js';
 
 /** Below this share of fully transparent pixels the background has clearly not been removed. */
 const REMOVED_SHARE = 0.005;
+/** A nearly invisible area this large is a background that was not cleared, not edge smoothing. */
+const FAINT_SHARE = 0.05;
 
 function paintedBackground({ checkerboard, solid }) {
   if (checkerboard) {
@@ -24,22 +26,30 @@ function paintedBackground({ checkerboard, solid }) {
 }
 
 /**
- * @param {{counts: {total: number, transparent: number, semi: number, opaque: number},
+ * @param {{counts: {total: number, transparent: number, semi: number, opaque: number,
+ *     faint: number, partial: number},
  *   hasAlphaChannel: boolean|null, checkerboard: {cell: number}|null,
  *   solid: {rgb: number[], white: boolean}|null}} measured
  * @returns {{kind: string, tone: 'ok'|'warn'|'error', title: string, text: string, notes: string[]}}
  */
 export function transparencyVerdict({ counts, hasAlphaChannel, checkerboard, solid }) {
-  const { total, transparent, semi, opaque } = counts;
+  const { total, transparent, semi, opaque, faint, partial } = counts;
   const notes = [];
   if (transparent === total) {
     return { kind: 'empty', tone: 'warn', title: 'Ảnh trống hoàn toàn', text: 'Mọi pixel đều trong suốt, không có chủ thể nào.', notes };
   }
+  if (faint >= total * FAINT_SHARE && faint > transparent) {
+    return {
+      kind: 'faint-background', tone: 'warn', title: 'Nền mờ, chưa sạch hẳn',
+      text: `${formatShare(faint, total)} diện tích ảnh gần như vô hình nhưng alpha chưa về 0.`, notes,
+    };
+  }
   if (transparent >= total * REMOVED_SHARE) {
     if (opaque === 0) notes.push('Không có pixel nào đục hẳn: chủ thể cũng đang bán trong suốt.');
     if (checkerboard) notes.push('Phần còn lại vẫn có hoạ tiết ca-rô vẽ thẳng vào ảnh.');
+    else if (solid) notes.push(`Viền ảnh vẫn phủ một màu đặc ${toHex(solid.rgb)}: có thể nền chưa được tách, chỉ vài vùng bị khoét.`);
     return {
-      kind: 'transparent', tone: checkerboard ? 'warn' : 'ok', title: 'Trong suốt thật',
+      kind: 'transparent', tone: checkerboard || solid ? 'warn' : 'ok', title: 'Trong suốt thật',
       text: `${formatShare(transparent, total)} diện tích ảnh trong suốt hoàn toàn.`, notes,
     };
   }
@@ -54,6 +64,12 @@ export function transparencyVerdict({ counts, hasAlphaChannel, checkerboard, sol
   if (painted) {
     notes.push(`Chỉ ${formatShare(transparent + semi, total)} pixel có độ trong suốt.`);
     return { ...painted, notes };
+  }
+  if (partial >= total / 2) {
+    return {
+      kind: 'semi-transparent', tone: 'warn', title: 'Phần lớn ảnh bán trong suốt',
+      text: `${formatShare(partial, total)} diện tích ảnh nhìn xuyên được một phần, gần như không có vùng trong suốt hoàn toàn.`, notes,
+    };
   }
   return {
     kind: 'mostly-opaque', tone: 'warn', title: 'Gần như không trong suốt',

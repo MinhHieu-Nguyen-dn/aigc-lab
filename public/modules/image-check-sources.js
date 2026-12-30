@@ -12,7 +12,10 @@ export const checkSources = {
   references: [], // possible "before" images of the task the "after" image came from
 };
 
-/** Image references of a run that still exist, numbered as they were sent to the model. */
+/**
+ * Image references of a run, numbered as they were sent to the model. A reference deleted since
+ * the run stays listed; reading it then reports why it cannot be loaded.
+ */
 export function referenceSources(refs) {
   return (Array.isArray(refs) ? refs : [])
     .map((ref, i) => ({ name: `#${i + 1} ${ref?.filename ?? ''}`.trim(), url: ref?.url, kind: ref?.media ?? 'image' }))

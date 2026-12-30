@@ -55,7 +55,8 @@ describe('image file info', () => {
 
 describe('alpha analysis', () => {
   test('counts fully transparent, semi-transparent and opaque pixels', () => {
-    expect(countAlpha(Uint8Array.from([0, 0, 1, 254, 255]))).toEqual({ total: 5, transparent: 2, semi: 2, opaque: 1 });
+    expect(countAlpha(Uint8Array.from([0, 0, 1, 254, 255]))).toEqual({ total: 5, transparent: 2, semi: 2, opaque: 1, faint: 1, partial: 0 });
+    expect(countAlpha(Uint8Array.from([32, 33, 223, 224]))).toMatchObject({ semi: 4, faint: 1, partial: 2 });
   });
 
   test('dilation grows a square and stops at the image edge', () => {
@@ -130,6 +131,19 @@ describe('painted backgrounds', () => {
     expect(kind((x, y) => [x, y, 90, 255])).toBe('opaque');
     expect(kind((x, y) => [x, y, 90, 250])).toBe('mostly-opaque');
     expect(verdictOf(paint(30, 30, () => [0, 0, 0, 0]), 30, 30).kind).toBe('empty');
+  });
+
+  test('a solid border around a few cut-out holes is flagged, not passed', () => {
+    const image = paint(size, size, (x, y) => (inSubject(x, y, size) ? [0, 0, 0, 0] : [255, 255, 255, 255]));
+    const verdict = verdictOf(image, size, size);
+    expect([verdict.kind, verdict.tone, verdict.notes.length]).toEqual(['transparent', 'warn', 1]);
+  });
+
+  test('a nearly invisible background is called unclean, not opaque', () => {
+    for (const a of [1, 3, 32]) expect(verdictOf(withSubject(() => [0, 0, 0, a]), size, size).kind).toBe('faint-background');
+    const fewCleared = withSubject((x) => [0, 0, 0, x < 10 ? 0 : 2]);
+    expect(verdictOf(fewCleared, size, size).kind).toBe('faint-background');
+    expect(verdictOf(paint(30, 30, () => [0, 0, 0, 128]), 30, 30).kind).toBe('semi-transparent');
   });
 
   test('notes an alpha channel that has no effect', () => {

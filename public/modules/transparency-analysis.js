@@ -7,6 +7,10 @@
 const SUBJECT_ALPHA = 128;
 const EDGE_RADIUS = 2;
 
+/** Alpha up to this is nearly invisible; alpha from OPAQUE_LOOK up looks solid. */
+const FAINT_MAX = 32;
+const OPAQUE_LOOK = 224;
+
 /** Copy the alpha bytes out of RGBA data. */
 export function alphaPlane(rgba) {
   const alpha = new Uint8Array(rgba.length >> 2);
@@ -14,15 +18,22 @@ export function alphaPlane(rgba) {
   return alpha;
 }
 
-/** Pixel counts: fully transparent (0), semi-transparent (1 to 254) and opaque (255). */
+/**
+ * Pixel counts: fully transparent (0), semi-transparent (1 to 254) and opaque (255). Of the
+ * semi-transparent ones, `faint` is nearly invisible and `partial` is visibly see-through.
+ */
 export function countAlpha(alpha) {
   let transparent = 0;
   let opaque = 0;
+  let faint = 0;
+  let partial = 0;
   for (let i = 0; i < alpha.length; i++) {
     if (alpha[i] === 0) transparent++;
     else if (alpha[i] === 255) opaque++;
+    else if (alpha[i] <= FAINT_MAX) faint++;
+    else if (alpha[i] < OPAQUE_LOOK) partial++;
   }
-  return { total: alpha.length, transparent, semi: alpha.length - transparent - opaque, opaque };
+  return { total: alpha.length, transparent, semi: alpha.length - transparent - opaque, opaque, faint, partial };
 }
 
 /** Grow a 0/1 mask by `radius` pixels in every direction (square neighbourhood). */
