@@ -33,9 +33,9 @@ function resetTaskState() {
 }
 
 /** Views that are not tied to a project; each is remembered and restored on reload. */
-export const STANDALONE_VIEWS = ['settings', 'history', 'leaderboard', 'image-translation', 'video-translation'];
+export const STANDALONE_VIEWS = ['settings', 'history', 'leaderboard', 'image-translation', 'video-translation', 'transparency-check', 'pixel-diff'];
 
-/** Switch the main area to a standalone view (settings, history or a translation tool). */
+/** Switch the main area to a standalone view (settings, history or a tool). */
 export async function openView(view, { history = 'push' } = {}) {
   await flushAutosave();
   const changed = state.view !== view;

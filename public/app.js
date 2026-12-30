@@ -14,6 +14,8 @@ import { mountHistoryView } from './modules/history-view.js';
 import { mountLeaderboardView } from './modules/leaderboard-view.js';
 import { mountImageTranslationView } from './modules/image-translation-view.js';
 import { mountVideoTranslationView } from './modules/video-translation-view.js';
+import { mountTransparencyCheckView } from './modules/transparency-check-view.js';
+import { mountPixelDiffView } from './modules/pixel-diff-view.js';
 import { loadCatalog, loadProjects, openView, createProject } from './modules/navigation-controller.js';
 import { applyLocation, startUrlRouting } from './modules/url-route-restore.js';
 
@@ -27,6 +29,8 @@ const VIEWS = {
   leaderboard: { button: 'open-leaderboard', mount: mountLeaderboardView },
   'image-translation': { button: 'open-image-translation', mount: mountImageTranslationView },
   'video-translation': { button: 'open-video-translation', mount: mountVideoTranslationView },
+  'transparency-check': { button: 'open-transparency-check', mount: mountTransparencyCheckView },
+  'pixel-diff': { button: 'open-pixel-diff', mount: mountPixelDiffView },
 };
 let disposeMain = null;
 

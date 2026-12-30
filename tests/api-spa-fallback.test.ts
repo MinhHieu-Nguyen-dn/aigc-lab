@@ -19,7 +19,7 @@ afterAll(async () => {
 
 describe("SPA fallback", () => {
   test("deep links return index.html", async () => {
-    for (const path of ["/projects/p_1/tasks/t_2/runs/run_3", "/settings", "/tools/video-translation", "/projects/p_1/"]) {
+    for (const path of ["/projects/p_1/tasks/t_2/runs/run_3", "/settings", "/tools/video-translation", "/tools/transparency", "/tools/pixel-diff", "/projects/p_1/"]) {
       const res = await get(path);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type") ?? "").toContain("text/html");

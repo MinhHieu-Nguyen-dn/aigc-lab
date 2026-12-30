@@ -7,7 +7,7 @@
  *   /projects/:pid/tasks/:tid               task editor
  *   /projects/:pid/tasks/:tid/runs/:rid     task editor with a run selected
  *   /settings, /history, /leaderboard       standalone views
- *   /tools/image-translation, /tools/video-translation
+ *   /tools/image-translation, /tools/video-translation, /tools/transparency, /tools/pixel-diff
  */
 import { state } from './app-state.js';
 
@@ -18,6 +18,8 @@ export const VIEW_PATHS = {
   leaderboard: '/leaderboard',
   'image-translation': '/tools/image-translation',
   'video-translation': '/tools/video-translation',
+  'transparency-check': '/tools/transparency',
+  'pixel-diff': '/tools/pixel-diff',
 };
 
 const seg = (id) => encodeURIComponent(id);
